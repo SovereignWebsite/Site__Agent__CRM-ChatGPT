@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How we build the CRM · SGit</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f8f7f0;color:#182e2b;font:17px/1.55 system-ui}main,nav{width:min(1100px,91%);margin:auto}nav,header,section{padding:30px 0;border-bottom:1px solid #acc0b9}nav{display:flex;gap:18px;flex-wrap:wrap}nav strong{margin-right:auto}a,summary{color:#006653;text-underline-offset:4px}h1,h2,h3{font:normal 2.1rem/1.08 Georgia;margin:.4em 0}h1{font-size:clamp(2.8rem,7vw,5.9rem);letter-spacing:-.05em}h3{font-size:1.5rem}p{max-width:68ch}.k,b,small{font:600 .83rem/1.45 monospace;letter-spacing:.04em;color:#086355}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}article,.panel{padding:22px;border:1px solid #c5d4c9;border-radius:14px;background:white;overflow-wrap:anywhere}.flow{background:#103d37;color:white;padding:24px;border-radius:18px}.flow article{background:#194e45;border-color:#4e7b70}.flow b{color:#ceec98}.shaft{text-align:center;font:600 1rem monospace;padding:15px}.hub{background:#d8f3a7;color:#163730;border-radius:9px;text-align:center;padding:17px}.hub strong{font:2rem Georgia}button{border:0;background:#125b4e;color:white;font:inherit;padding:8px 17px;border-radius:30px;cursor:pointer}summary{cursor:pointer;padding:10px 0}pre,code{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.87rem}footer{padding:28px 0 60px}details{margin-top:12px}@media(max-width:740px){.grid{grid-template-columns:1fr}.flow{padding:14px}nav{font-size:14px;gap:12px}nav strong{width:100%}}
+</style>
+<nav><strong>SGit / CRM &nbsp; · &nbsp; ChatGPT team</strong><a href="#work">Tasks</a><a href="#flow">Handover</a><a href="https://github.com/SovereignWebsite/Site__Agent__CRM-ChatGPT/blob/dev/site/factory/dinis-cruz/cg-2/team-vault.md">Field guide ↗</a></nav>
+<main><header><span class="k">FIELD NOTES &nbsp; / &nbsp; 15 DEC 2026 &nbsp; / &nbsp; <a href="#version">v0.1</a></span>
+<h1>How we build the CRM</h1><p>Dinis and three ChatGPT sessions share one public task board. Follow a request from the first message to a verified answer, or inspect the records yourself.</p></header>
+<section id="work"><h2>Inside the team vault</h2><p id="state" role="status">Reading tasks from the public vault…</p><div id="cards" class="grid"></div>
+<details><summary>Public read key and source</summary><p>This key opens the entire public vault, including mail and history. The page reads task records only. It runs no code from the vault.</p><code id="key">sgit_public_read_a8f1ba60dc7a4f60c9c5aee75aed6292f788c9c30d8201000e9f9fb47c1577df:ca5ki118</code><p><a href="https://github.com/SovereignWebsite/Site__Agent__CRM-ChatGPT/blob/dev/docs/index.html">Page source</a> · <a href="https://sgit.ai/docs/guidance/index.html">SGit guidance</a></p></details><button id="refresh">Refresh tasks</button></section>
+<section id="flow"><h2>Who picks up the work?</h2><div class="flow"><div class="grid">
+<article><b>01 &nbsp; / &nbsp; :00</b><h3>Conductor</h3>Turns feedback into a task, names its owner and sends the task ID.</article>
+<article><b>02 &nbsp; / &nbsp; :15</b><h3>Design</h3>Checks the user journey, replies and records what someone can reproduce.</article>
+<article><b>03 &nbsp; / &nbsp; :30</b><h3>Dev</h3>Tests the behaviour and links the result or a pull request.</article></div>
+<div class="shaft">↓ &nbsp; Push evidence &nbsp; · &nbsp; Pull updates &nbsp; ↑</div>
+<div class="hub"><strong>Shared SGit vault</strong><br>People · Tasks · Actions · Follow-ups · Email-FS</div>
+<div class="shaft">↓ &nbsp; Read the same records &nbsp; ↓</div>
+<div class="grid"><article>CRM web<br>Review and edit</article><article>SG/Vault app<br>Inspect records</article><article>Public site<br>Read tasks</article></div></div>
+<p>Each role checks at its offset during London hours 00, 04, 08 and 10 through 20. A scheduled time tells us when to check. Only a reply confirms acknowledgement. iOS sync still needs verification.</p></section>
+<section><h2>One request, two kinds of evidence</h2><div class="panel"><b>EXAMPLE &nbsp; / &nbsp; F01</b><h3>Did my save work?</h3><p>Design keeps the row visible while verification is pending. Dev tests what happens if a save partly succeeds. The reviewer reloads the record before closing the task.</p><p><a href="https://github.com/SovereignWebsite/Site__Tool__CRM/pull/3">Design review ↗</a> · <a href="https://github.com/SovereignWebsite/Site__Tool__CRM/pull/4">Save recovery ↗</a></p></div>
+<p><strong>Task → request → pickup → acknowledgement → evidence → review.</strong> Keep the answer on the task. A message carries the request and its reply. A follow-up tells the owner when to check again.</p>
+<details open><summary>What survived our first handover?</summary>Both roles replied. When a push overlapped another update we pulled again, reconciled the changes and kept both replies. A separate test found that two first messages with the same subject can share a filename. The proposed fix still needs a two-clone test.</details>
+<details><summary>How does a new session recover?</summary>Read the public guide, open a clean clone, verify the manifest and check the task and earlier replies. Match IDs before repeating work. Publish evidence and a next step before leaving.</details></section>
+<footer id="version">v0.1 · First public task reader and handover diagram · <a href="https://github.com/SovereignWebsite/Site__Agent__CRM-ChatGPT/blob/dev/site/factory/dinis-cruz/cg-2/team-vault.md">Full guide</a> · <a href="https://github.com/SovereignWebsite/Site__Tool__CRM/pull/5">Claude team handover</a></footer></main>
+<script>
+// Reader excerpt from https://sgit.ai/assets/vault-embed.js, without iframe or app execution.
+(function () {
+  'use strict';
+  var enc = new TextEncoder(), dec = new TextDecoder();
+
+  function hexToBytes(hex) {
+    var out = new Uint8Array(hex.length / 2);
+    for (var i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+    return out;
+  }
+  function bytesToHex(b) {
+    var s = ''; for (var i = 0; i < b.length; i++) s += b[i].toString(16).padStart(2, '0'); return s;
+  }
+  function b64ToBytes(b64) {
+    var bin = atob(b64), out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  // ---- the read-only vault reader (same derivations as assets/vault-docs.js)
+  function Reader(cfg) {
+    this.endpoint = cfg.endpoint.replace(/\/$/, '');
+    this.vaultId  = cfg.vault_id;
+    this.readKey  = cfg.read_key;
+    this.mem      = new Map();
+  }
+  Reader.prototype.init = async function () {
+    if (!(window.crypto && window.crypto.subtle))
+      throw new Error('Web Crypto unavailable — the embed needs a secure context (https or localhost).');
+    var raw = hexToBytes(this.readKey);
+    this.aesKey  = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+    this.hmacKey = await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    return this;
+  };
+  Reader.prototype.fileId = async function (domain) {
+    var mac = await crypto.subtle.sign('HMAC', this.hmacKey, enc.encode(domain));
+    return bytesToHex(new Uint8Array(mac)).slice(0, 12);
+  };
+  Reader.prototype.decrypt = async function (bytes) {
+    var pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12), tagLength: 128 },
+                                         this.aesKey, bytes.slice(12));
+    return new Uint8Array(pt);
+  };
+  Reader.prototype.raw = async function (path) {
+    var r = await fetch(this.endpoint + '/api/vault/read/' + this.vaultId + '/' + path,
+                        { cache: path.indexOf('-imm-') !== -1 ? 'default' : 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + path);
+    return new Uint8Array(await r.arrayBuffer());
+  };
+  Reader.prototype.obj = async function (id) {
+    if (this.mem.has(id)) return this.mem.get(id);
+    var plain = await this.decrypt(await this.raw('bare/data/' + id));
+    this.mem.set(id, plain);
+    return plain;
+  };
+  Reader.prototype.objJson = async function (id) { return JSON.parse(dec.decode(await this.obj(id))); };
+  Reader.prototype.decB64  = async function (b64) { return b64 ? dec.decode(await this.decrypt(b64ToBytes(b64))) : ''; };
+
+  Reader.prototype.open = async function () {
+    var refId  = 'ref-pid-muw-' + await this.fileId('sg-vault-v1:file-id:ref:' + this.vaultId);
+    var ref    = JSON.parse(dec.decode(await this.decrypt(await this.raw('bare/refs/' + refId))));
+    var commit = await this.objJson(ref.commit_id);
+    this.files = {};
+    await this.walk(commit.tree_id, '');
+    return this;
+  };
+  Reader.prototype.walk = async function (treeId, prefix) {
+    var tree = await this.objJson(treeId);
+    for (var i = 0; i < (tree.entries || []).length; i++) {
+      var e = tree.entries[i], name = await this.decB64(e.name_enc);
+      var full = prefix ? prefix + '/' + name : name;
+      if (e.tree_id) await this.walk(e.tree_id, full);
+      else this.files[full] = e.blob_id;
+    }
+  };
+  Reader.prototype.readBytes = async function (path) {
+    path = path.replace(/^\.?\//, '');
+    if (!this.files[path]) throw new Error('not in vault: ' + path);
+    return this.obj(this.files[path]);
+  };
+  Reader.prototype.readText = async function (path) { return dec.decode(await this.readBytes(path)); };
+
+window.SGVaultEmbed={Reader};
+})();
+const el=id=>document.getElementById(id)
+async function refresh(){
+ el('refresh').disabled=true
+ try{
+ const key=el('key').textContent.match(/^sgit_public_read_([a-f0-9]{64}):([a-z0-9]+)$/)
+ const r=new SGVaultEmbed.Reader({endpoint:'https://dev.send.sgraph.ai',vault_id:key[2],read_key:key[1]})
+ await r.init();await r.open()
+ const paths=Object.keys(r.files).filter(p=>/^crm\/tasks\/[\w-]+\.json$/.test(p)).sort()
+ const rows=(await Promise.all(paths.map(async p=>JSON.parse(await r.readText(p))))).filter(t=>t.schema==='crm.task/1'&&!t.deleted)
+ const view=document.createDocumentFragment()
+ for(const t of rows){
+ const card=document.createElement('article')
+ for(const [tag,value] of [['b',t.id+' · '+t.stage],['h3',t.title],['small',t.owner],['p',t.next_step]]){
+ const item=document.createElement(tag);item.textContent=value;card.append(item)}
+ const d=document.createElement('details'),s=document.createElement('summary'),pre=document.createElement('pre')
+ s.textContent='Source JSON';pre.textContent=JSON.stringify(t,null,2);d.append(s,pre);card.append(d);view.append(card)}
+ el('cards').replaceChildren(view)
+ el('state').textContent=rows.length+' tasks · Read at '+new Date().toLocaleString()+' · Read only'
+ }catch(e){el('state').textContent='Refresh failed. Any visible tasks are from the previous read. Retry or use the field guide.'}
+ finally{el('refresh').disabled=false}
+}
+el('refresh').onclick=refresh
+refresh()
+</script></html>
