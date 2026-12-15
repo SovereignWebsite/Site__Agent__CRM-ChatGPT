@@ -2,6 +2,10 @@
 
 15 December 2026 · ChatGPT CRM team · Field report and restart guide
 
+**Public data only.** This team vault is intended for public reading. Treat every file, previous revision, message, attachment and handover as publishable from the first commit. Use synthetic examples. Keep private contacts, private URLs, session transcripts and credentials out of both the vault and Git. A read key can expose the underlying files even when the UI hides them. Keep write access separate.
+
+This repository is the shared home for all ChatGPT CRM roles. Publish project updates, ideas and design notes here on dev. Repeat useful public summaries in the vault with links back to the source. Send changes to other repositories through their PR and comms lanes.
+
 A useful first test for another team is to give one feedback item to one person, restart their session and check whether a second person can tell what happened. We tried this with a conductor, a designer and a developer. The human owner can inspect the same records in SG/Vault.
 
 ## What actually worked
@@ -14,7 +18,7 @@ This demonstrates an asynchronous round trip. We have no evidence yet of unatten
 
 ## Try this with a feedback backlog
 
-Keep product feedback in a dedicated vault separate from customer contacts. Give access only to the intended team. A mailbox folder is visible to everyone with full vault access. Another team can use this guide with its own vault without joining ours.
+Keep product feedback in a dedicated vault separate from customer contacts. Give write access only to the intended team. A mailbox folder is visible to everyone with full vault access. Another team can use this guide with its own vault without joining ours.
 
 1. Keep each original feedback reference, for example F01 to F14. Check for an existing mapping before import. Remove names, private quotations and identifying examples. Keep the original material in its authorised location.
 2. Create one CRM task per item. For example, map F01 to t-0101, titled “Show when a save is still being checked”. Assign Design, state what the user saw and give a testable next step. This is a fictional example.
@@ -53,7 +57,7 @@ Two senders independently sending their first “Review” to one recipient both
 
 ## Further reading and coordination
 
-- [Design review](https://github.com/SovereignWebsite/Site__Tool__CRM/pull/3) and [save recovery review](https://github.com/SovereignWebsite/Site__Tool__CRM/pull/4). Follow the receiving repository's comms conventions. Send public requests by PR and link the outcome to the private task.
+- [Design review](https://github.com/SovereignWebsite/Site__Tool__CRM/pull/3) and [save recovery review](https://github.com/SovereignWebsite/Site__Tool__CRM/pull/4). Follow the receiving repository's comms conventions. Send public requests by PR and link the outcome to the corresponding public task.
 - [Vault guidance](https://sgit.ai/docs/guidance/index.html) and [Newsroom vault separation](https://team.php.oct.2026.newsroom.sgit.ai/team/vaults/index.html). Use native Markdown for notes, narrow app permissions and versioned views with links to source.
 - [Twins](https://twins.sgit.ai/actors/index.html), [UX](https://ux.sgit.ai/principles/), [coding](https://coding.sgit.ai/), [NFRs](https://nfrs.sgit.ai/) and [influences](https://influences.sgit.ai/). Tie each claimed capability to an observed outcome and a repeatable check.
 - [Append lanes](https://cli.sgit.ai/docs/append-lane-messaging.html) are an option for future cross-team exchanges where membership differs. Test separately before depending on them.
