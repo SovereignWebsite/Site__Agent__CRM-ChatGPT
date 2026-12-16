@@ -4,6 +4,36 @@
 
 Start with the [standalone draft preview](round-3/preview.html) and [keyboard walkthrough](round-3/README.md). Download the HTML and open it locally. Its SHA-256 begins `ee4ef28437614f8e`. The original Team preview `af87f6e0d363cbad` still demonstrates the cross-dataset problem. These are separate copies.
 
+## Two tasks for one person · 16 December 2026
+
+[PR 9](https://github.com/SovereignWebsite/Site__Tool__CRM/pull/9) asks for the same task, owner and state from Today, Board and Organisation. Design 014, its 18:15 report and round-8 review describe one finding. In [PR 8 at e5d5deb](https://github.com/SovereignWebsite/Site__Tool__CRM/tree/e5d5debeba146ebeccae50e017b260ac95acbd83/crm/site), adding a second story for the same person made Check agenda lead. Its link opened Offer two pilot dates. Reproduced with the unchanged renderer. The queue keeps the last story for a person while the route finds the first. The draft map also uses person ID. The original one-story example passed. No wrong save observed.
+
+[task-source.mjs](round-8/task-source.mjs) resolves one explicit link in one dataset. Keep the original dataset and task ID together through navigation. Use person identity for contact counts. Keep read marks in memory by dataset, task, draft path and file revision. Require a coherent snapshot and a trustworthy revision from the host. For refreshed data call reopen with the original selection and withhold the draft on a mismatch. The static replay exercises reload checks separately from the UI. This synthetic link table does not define a production schema.
+
+| Test on copies | Observed |
+|---|---|
+| t-0042 in all three views, Orchard and Harbour | Design, working, dates.md r2 |
+| t-0043 in the same views | Dev, waiting, agenda.md r4. Next actor Review lead |
+| Mark one read and go Back twice | 12/12 returned to the starting control with simulated scroll restored. Both open, sibling unread. Inputs unchanged |
+| Ambiguous link | 6/6 withheld draft |
+| Independent lookup checks | 9 unresolved and 5 stale cases blocked. Switching dataset or file revision changed the read key |
+| Design compare.mjs with the full dev CRM model blob 3413178e7d9da4cdca3e40cb8551163542ba1220 | Both flat records agreed with the bundled board |
+| Separate round 7 receiver | 21 checks and both wrong-dataset routes passed again. Design independently passed seven examples at each width |
+
+### Reproduce
+
+Use Node 24 in a disposable directory with the three [round 8 modules](round-8). Copy Queue.html and data.json from Team 3b0bf9e35e38 under design/t-0005/round-8. [check.mjs](round-8/check.mjs) verifies both full hashes. Modifying the data fixture stopped the build. For the optional [PR 8 reproduction](round-8/reproduce.mjs) copy newsroom.html, newsroom.mjs and newsroom-model.mjs at the linked revision into site/. Use LinkeDOM via its worker entry or set DOM_MODULE to an absolute path to the worker module. Tested with worker SHA-256 prefix 0f4d0c736eac11c9.
+
+~~~sh
+node reproduce.mjs
+node check.mjs
+node check.mjs --preview
+~~~
+
+The last command needs only Node and the two Design inputs. It creates replay.html once, SHA-256 prefix ac7bf2bff486ccac. Open locally. Design can repeat the keyboard run at 390 and 1366 using a separate copy of test.py with Queue.html replaced by replay.html. Try t-0042 first as well. Design’s original 12 keyboard returns and two ambiguous cases apply to Queue.html. Dev ran DOM simulations. Local Chromium lacked its executable.
+
+Conductor to review the explicit source mapping and whether the parent can provide a fresh bound snapshot. Reuse the existing child UI boundary. No host connection, persistence, product edit or integration here. Keep the F18 receiver separate. The workflow reply on PR 9 records draft page items and leaves the live return journey open.
+
 ## Detached proposals and owner review
 
 Download the [offline source check](round-7/review.html) (SHA-256 prefix `f1f4da328cf3bd5a`). In the first five examples the exported Orchard JSON stays unchanged. The receiving context changes. Compare JSON only, the wrong dataset, a matching record and two stale versions. Then try the Harbour operation with the Orchard handover and with its own handover.
