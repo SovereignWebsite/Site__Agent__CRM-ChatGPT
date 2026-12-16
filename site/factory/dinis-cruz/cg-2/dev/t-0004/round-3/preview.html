@@ -1,0 +1,188 @@
+<!doctype html><html lang="en"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>CRM · Source isolation lab</title>
+<style>
+:root { --bg: #fbfaf7; --fg: #1d1d1b; --muted: #6b6a66; --line: #e3e0d8; --accent: #2f5d50; --warn: #a3401f; --chip: #efece4; }
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif;--g:#194f41;--m:#56635f}
+header,.flex,nav{display:flex;align-items:center;flex-wrap:wrap;gap:9px}header{background:var(--g);color:white;padding:15px 4%}header b{font: bold 24px Georgia}header span{font-size:13px;margin-left:auto}main{width:92%;margin:26px auto}button,input,select,textarea{font:inherit;color:inherit;background:white;border:1px solid #cdd6d0;border-radius:8px;padding:9px 13px;max-width:100%}button,summary{cursor:pointer}button:hover{border-color:var(--g);background:#eff6f1}button[aria-pressed=true],.prime{color:white;background:var(--g)}:focus-visible{outline:3px solid #b46511;outline-offset:2px}
+h1,h2,h3,p{margin:0 0 12px}h1{font: bold clamp(26px,3vw,40px) Georgia;color:var(--g)}h2{font-size:21px}h3{font-size:16px;margin-top:20px}small,.meta{color:var(--m);font-size:13px}nav{margin:18px 0}input{flex:1;min-width:165px}#counts{margin:18px 0;gap:6px}#counts button{font-size:14px;padding:7px 11px}#counts b{margin-left:7px}#count{margin-bottom:10px}
+.row{width:100%;display:grid;grid-template-columns:56px 2.3fr 100px 1fr 2fr;align-items:start;gap:16px;text-align:left;padding:15px 14px;border:0;border-bottom:1px solid var(--line);border-radius:0;overflow-wrap:anywhere}
+.row strong{color:var(--g)}.row span{font-size:14px}.row small{display:block;margin-top:5px}.head{font-weight:600;background:#eaece7;font-size:13px;color:var(--m);border-radius:9px 9px 0 0;padding-block:10px}
+i{font:600 12px system-ui;border-radius:5px;padding:5px 8px;background:#eceeea;justify-self:start}.waiting{background:#ffe2c5;color:#803705}.working{background:#dce9fd;color:#204d84}.done{background:#d9f0df;color:#165332}.accepted{background:#ece2f9;color:#583788}
+.board{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr))}.lane{background:#eeefe9;border-radius:12px;padding:12px;min-width:0}.lane h3{margin:0 0 10px}.lane .row{display:flex;flex-direction:column;border-radius:8px;margin-bottom:10px;gap:7px;border:1px solid #dadfd7}.lane .row i{display:none}
+dialog{color:inherit;width:min(720px,98vw);border:none;border-radius:15px;padding:24px;max-height:92dvh;overflow-wrap:anywhere}dialog::backdrop{background:#102c2780}dialog>button{float:right}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.55 system-ui}img{width:100%;height:auto}details,.question{background:white;border:1px solid var(--line);padding:14px;border-radius:9px;margin:10px 0}a{color:var(--g)}textarea{width:100%;min-height:90px}label{display:block;margin:12px 0}label input,label select{display:block;width:100%}#error{color:#893700}footer{margin-top:22px}button.prime:hover{background:#103a30}
+@media(max-width:850px){main{width:94%}.row{display:flex;flex-wrap:wrap;gap:8px;border-radius:10px;margin-bottom:9px}.row b,.row span:last-child{width:100%}.head{display:none}header span{margin-left:0;width:100%}nav button{flex:1}dialog{padding:16px}.board{display:block}.lane{margin-bottom:12px}}
+header small{color:#e5f5eb}.lab{background:#f1f4ef;border:1px solid #dee6df;padding:16px;border-radius:12px;margin-bottom:24px}
+.lab label{font-weight:600}.lab select{display:block;max-width:100%;margin-top:5px}
+.lab details{margin:12px 0 0}.lab ol{padding-left:22px}.lab li{margin-bottom:6px}
+#notice{color:#175442;margin-top:10px}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #c17c25;outline-offset:3px}
+</style>
+<header><b>SGit CRM</b> / Draft isolation <span id="mode"></span></header>
+<main><section class="lab" aria-label="Synthetic records">
+<div class="flex"><label>Dataset<select id="source"><option value="a">Orchard</option><option value="b">Harbour</option></select></label>
+<label>Revision (UTC)<select id="revision"><option value="00">01:00</option><option value="01">01:01</option></select></label>
+<button id="refresh">Reload</button></div>
+<div id="notice" role="status"></div>
+<details><summary>How to test the round trip</summary><ol>
+<li>Open T1 and propose a change. Enter a requester and reason. Prepare twice. Both copies should have the same operation ID.</li>
+<li>Close with Escape. Switch to Harbour. Open T1. Expect blank requester and reason, a Harbour next step and no previous output. Prepare a new proposal and compare IDs.</li>
+<li>Return to Orchard. Expect a fresh editor. Repeat with Harbour at 01:01.</li>
+<li>Stay in Orchard. Prepare at 01:00 and change the revision to 01:01. The old draft should remain visible with export disabled. Discard, reopen and prepare again. Expect a new ID and base.</li>
+</ol>Only synthetic records are loaded. Switching datasets clears unsent drafts, including on return.</details></section><h1 id="name">Opening tasks…</h1><div id="error" role="alert"></div>
+<nav><button data-view="list">List</button><button data-view="board">Board</button></nav>
+<section id="filters"><div class="flex"><input id="q" type=search aria-label="Search tasks" placeholder="Find a task, owner or next step"><select id="owner" aria-label="Owner"></select><select id="focusBy" aria-label="Focus"><option value="">All activity</option><option value="open">Open only</option><option value="old">Open · unchanged 24h+</option><option value="evidence">With screenshots</option><option value="try">Mentions Dinis</option></select><button id="clear">Reset</button></div><div class="flex" id="counts"></div></section>
+<div class="meta" role=status id="count"></div><div id="items"></div>
+<footer class=meta>t-0004 · Round 3 · Offline · Changes are proposals for the record owner. No automatic writes or sends.</footer></main>
+<dialog id="detail" aria-label="Record"><button id="close">Close</button><article></article></dialog>
+<script>
+'use strict';
+// Site__Tool__CRM crm/model/crm.mjs — TASK_STAGES, TASK_DONE, taskBoard
+const TASK_STAGES = [
+  { id: 'asked', name: 'Asked' }, { id: 'accepted', name: 'Accepted' }, { id: 'working', name: 'Working' },
+  { id: 'waiting', name: 'Waiting' }, { id: 'done', name: 'Done' }, { id: 'parked', name: 'Parked' },
+];
+const TASK_DONE = new Set(['done', 'parked']);
+function taskBoard(v, now) {
+  const order = new Map(TASK_STAGES.map((s, i) => [s.id, i]));
+  return (v.tasks || []).map((t) => ({ ...t, open: !TASK_DONE.has(t.stage), overdue: !!(t.next_step_due && !TASK_DONE.has(t.stage) && Date.parse(t.next_step_due + 'T23:59:59Z') < now) }))
+    .sort((a, b) => (b.open - a.open) || (order.get(a.stage) - order.get(b.stage)) || (b.overdue - a.overdue) || String(a.next_step_due || '9').localeCompare(String(b.next_step_due || '9')) || a.id.localeCompare(b.id));
+}
+
+// This page owns two separate immutable fixture sets. The binding is the
+// selected set object, never a display label or value read from a task.
+function dataset(name){
+ const revisions={}
+ for(const minute of ['00','01']){
+   const at='2026-12-16T01:'+minute+':00Z'
+   const task={schema:'crm.task/1',id:'t1',title:name+' review',owner:'Example owner',
+     stage:'working',updated_at:at,next_step:'Check '+name+' at 01:'+minute}
+   revisions[minute]=Object.freeze({at,files:Object.freeze({
+     'manifest.json':JSON.stringify({name}),
+     'crm/tasks/t1.json':JSON.stringify(task)
+   })})
+ }
+ return Object.freeze(revisions)
+}
+const sources=Object.freeze({a:dataset('Orchard'),b:dataset('Harbour')})
+let snapshot
+const $=s=>document.querySelector(s), esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const vfs=null, dialog=$('dialog'), stages=TASK_STAGES;
+let tasks=[],decisions=[],notes=[],paths=[],urls=[],epoch,stage='',view='list',drafts=new Map();
+const read=p=>vfs?vfs.readText(p):snapshot.files[p], date=x=>String(x||'Unknown').replace('T',' ').slice(0,16);
+const evidence=t=>paths.filter(p=>p.startsWith('crm/tasks/'+t.id+'/evidence/')&&/\.(png|webp|jpe?g)$/i.test(p));
+async function list(){
+ const all=new Set(), seen=new Set();
+ async function walk(prefix){
+ if(seen.has(prefix))return;seen.add(prefix);
+ const entries=await vfs.list(prefix).catch(e=>{if(!prefix)return vfs.list('/');throw e});
+ for(const x of entries){
+ const p=(x.path||prefix+x.name).replace(/^\//,'');
+ if(!/^(manifest\.json$|crm(?:\/|$)|feedback(?:\/|$))/.test(p)||p.includes('..'))continue;
+ if(x.dir||/folder|dir|tree/i.test(x.type)||p.endsWith('/')){
+ if(!entries.some(y=>y.path?.replace(/^\//,'').startsWith(p.replace(/\/$/,'')+'/')&&y.path.replace(/^\//,'')!==p)&&p.split('/').length<6)await walk(p.replace(/\/$/,'')+'/');
+ }else all.add(p)
+ }}
+ await walk('');return [...all]
+}
+let evidenceReady=false;
+let binding=null;
+async function load(){
+ const nextSource=sources[$('#source').value]
+ const moved=binding && nextSource!==binding
+ snapshot=nextSource[$('#revision').value]
+ $('#notice').textContent=moved?'Dataset changed. Previous drafts cleared.':'Synthetic records only. Nothing is sent or saved.'
+ if(!nextSource || nextSource!==binding){
+   view='list';
+   drafts.clear();
+   stage=$('#q').value=$('#owner').value=$('#focusBy').value='';
+ }
+ binding=nextSource;
+ if(dialog.open)dialog.close();
+ tasks=[];decisions=[];notes=[];paths=[];
+ $('#items').replaceChildren();$('#counts').replaceChildren();
+ $('#name').textContent='Opening tasks…';$('#count').textContent='';
+
+ evidenceReady=false;
+ $('#refresh').disabled=true;
+ try{
+ paths=vfs?await list():Object.keys(snapshot.files);
+ const manifest=JSON.parse(await read('manifest.json'));
+ const rows=[],bad=[],ids=new Set();decisions=[];notes=[];
+ for(const p of paths.filter(p=>/^crm\/(tasks|decisions)\/[^/]+\.json$/.test(p)||p==='feedback/decisions-made.json')){
+ try{
+ let r=JSON.parse(await read(p));
+ if(p.startsWith('feedback/')){notes=r.decisions||[];continue}
+ if(p.startsWith('crm/decisions/')){if(r.schema!=='crm.decision/1')throw Error();decisions.push(r);continue}
+ if(r.schema!=='crm.task/1'||!/^[-a-z0-9_]+$/i.test(r.id)||p!=='crm/tasks/'+r.id+'.json'||!r.title||!r.owner||!stages.some(s=>s.id===r.stage)||ids.has(r.id))throw Error();
+ ids.add(r.id);rows.push(r)
+ }catch{bad.push(p)}
+ }
+ if(!rows.length)throw Error();
+ epoch=vfs?Date.now():Date.parse(snapshot.at);tasks=taskBoard({tasks:rows},epoch);
+ $('#name').textContent=manifest.name;$('#mode').textContent=(vfs?'Vault read · ':'Offline snapshot · ')+date(new Date(epoch).toISOString())+' UTC';
+ $('#error').textContent=bad.length?'Incomplete view. Could not load '+bad.join(', '):'';
+ const o=$('#owner'),old=o.value;o.innerHTML='<option value="">All owners</option>'+[...new Set(tasks.map(t=>t.owner))].sort().map(x=>'<option>'+esc(x)+'</option>').join('');o.value=old;if(o.selectedIndex<0)o.selectedIndex=0;
+ evidenceReady=true;render();
+ }catch{$('#error').textContent='Could not read the task source. Check the open vault and reload. Previous results cleared.'}
+ finally{$('#refresh').disabled=false}
+}
+function card(t){
+ const n=evidence(t).length;
+ return '<button class="row" data-id="'+t.id+'"><strong>'+esc(t.id.toUpperCase())+'</strong><b>'+esc(t.title.replace(/^F\d+ /,''))+(n?'<small>'+n+' screenshot'+(n>1?'s':'')+'</small>':'')+'</b><i class="'+t.stage+'">'+stages.find(s=>s.id===t.stage).name+'</i><span>'+esc(t.owner)+'<small>'+esc(date(t.updated_at))+' UTC</small></span><span>'+esc(t.next_step||'No next step recorded')+'</span></button>'
+}
+function render(){
+ document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===view));
+ $('#filters').hidden=view==='dec';
+ const items=$('#items');
+ if(view==='dec'){
+ $('#count').textContent=decisions.length+' question records · '+notes.length+' recorded statements';
+ items.innerHTML=decisions.map(d=>'<section class="question"><h2>'+esc(d.question)+'</h2><p>'+esc(d.asked_by)+' · Due '+esc(d.due)+'</p>'+d.options.map(o=>'<p><b>'+esc(o.label)+'</b> — '+esc(o.then)+'</p>').join('')+'<p>'+esc(d.context)+'</p><small>'+esc(d.answer?JSON.stringify(d.answer):'No answer on this record')+'</small></section>').join('')+'<h2>Recorded statements</h2><p>Shown separately. A statement may concern a different question.</p>'+notes.map(n=>'<div class="question">'+esc(n.words)+'<small> · '+esc(n.by)+' · '+esc(n.at)+'</small></div>').join('');return}
+ const f=$('#focusBy').value,q=$('#q').value.toLowerCase().trim(),o=$('#owner').value;
+ const pool=tasks.filter(t=>(!o||o===t.owner)&&[t.id,t.title,t.owner,t.next_step].join(' ').toLowerCase().includes(q)&&(!f||({open:t.open,old:t.open&&epoch-Date.parse(t.updated_at)>=86400000,evidence:evidence(t).length,try:/dinis/i.test(t.next_step)})[f]));
+ const groups=[{id:'',name:'All'},...stages],subset=id=>pool.filter(t=>!id||t.stage===id),rows=subset(stage);
+ $('#counts').innerHTML=groups.map(s=>'<button data-stage="'+s.id+'" aria-pressed="'+(s.id===stage)+'">'+s.name+' <b>'+subset(s.id).length+'</b></button>').join('');
+ $('#count').textContent=rows.length+' of '+tasks.length+' tasks · '+tasks.filter(t=>t.open).length+' open across the vault';
+ items.innerHTML=!rows.length?'<p>No matches. Try resetting the filters.</p>':view==='board'?'<div class="board">'+stages.filter(s=>subset(s.id).length&&(!stage||stage===s.id)).map(s=>'<section class="lane"><h3>'+s.name+' · '+subset(s.id).length+'</h3>'+subset(s.id).map(card).join('')+'</section>').join('')+'</div>':'<div class="row head"><div>ID</div><div>Task</div><div>Stage</div><div>Owner / updated</div><div>Next step</div></div>'+rows.map(card).join('')
+}
+function openTask(t){
+ const base='crm/tasks/'+t.id+'/',imgs=evidence(t),a=$('article'),d=drafts.get(t.id)||{stage:t.stage,next:t.next_step||'',why:''};
+ a.innerHTML='<strong>'+esc(t.id.toUpperCase())+' · '+esc(t.stage)+'</strong><h2>'+esc(t.title)+'</h2><p>'+esc(t.owner)+' · '+esc(date(t.updated_at))+' UTC</p><h3>Next step</h3><p>'+esc(t.next_step)+'</p><details id="change"><summary>Propose a change to the owner</summary><label>Requester<input id="requester" required></label><label>Stage<select id="newStage">'+stages.map(s=>'<option value="'+s.id+'">'+s.name+'</option>').join('')+'</select></label><label>Next step<textarea id="next"></textarea></label><label>Reason or handover<textarea id="why"></textarea></label><button class="prime" id="make">Prepare JSON proposal</button><p class="meta">Unsent draft · Copy the JSON for owner review. Nothing is saved to the vault.</p><p role="status" id="feedback"></p><textarea hidden readonly id="out" aria-label="Handover"></textarea></details><h3>Evidence</h3><div id="photos">'+(imgs.length?'Loading screenshots…':'No screenshots attached.')+'</div><div id="docs"></div><h3>References</h3>'+((t.refs||[]).map(x=>/^https:\/\/github\.com\//.test(x)?'<p><a target="_blank" rel="noreferrer" href="'+esc(x)+'">'+esc(x)+'</a></p>':'<p>'+esc(x)+'</p>').join('')||'None recorded')+'<h3>History</h3>'+[...(t.history||[])].reverse().map(h=>'<p>'+esc(date(h.at))+' · '+esc(h.stage)+' · '+esc(h.by)+'</p>').join('')+'<details><summary>Source record</summary><pre>'+esc(JSON.stringify(t,(k,v)=>k==='open'||k==='overdue'?undefined:v,2))+'</pre></details>';
+ $('#newStage').value=d.stage;$('#next').value=d.next;$('#why').value=d.why;
+ $('#requester').value=d.requester||'';
+ const baseTime=d.base||t.updated_at;
+ const changed=baseTime!==t.updated_at||d.owner&&d.owner!==t.owner;
+ const warn=msg=>$('#feedback').textContent=msg;
+ const input=()=>({stage:$('#newStage').value,next:$('#next').value,why:$('#why').value,requester:$('#requester').value,base:baseTime,owner:d.owner||t.owner});
+ if(changed){
+   warn('Source changed. Review the latest task before starting a new proposal.');
+   $('#make').disabled=true;
+   const b=document.createElement('button'); b.textContent='Discard draft and review latest';
+   b.onclick=()=>{drafts.delete(t.id);dialog.close()};$('#change').append(b)
+ }
+ $('#change').oninput=()=>{drafts.set(t.id,input());$('#out').value='';$('#out').hidden=true;if(!changed)warn('Draft only')};
+ $('#make').onclick=()=>{
+   if(changed)return;
+   if($('#error').textContent||!evidenceReady)return warn('Refresh the incomplete source before proposing changes.');
+   const x=input();
+   if(![x.requester,x.next,x.why].every(v=>v.trim())||!Number.isFinite(Date.parse(x.base)))return warn('Enter requester, next step and reason. A dated source is required.');
+   x.operation=drafts.get(t.id)?.operation||crypto.randomUUID();drafts.set(t.id,x);
+   const p={schema:'crm.change-proposal/1',id:t.id,owner:x.owner,requester:x.requester,base:x.base,stage:x.stage,next_step:x.next,reason:x.why,operation:x.operation};
+   const out=$('#out');out.value=JSON.stringify(p,null,2);out.hidden=false;out.select();warn('Ready to copy · Unsent · Owner review required')
+ };
+ dialog.showModal();dialog.scrollTop=0;
+ const photos=$('#photos');if(imgs.length)photos.replaceChildren();
+ for(const path of imgs){
+ const img=new Image();img.onerror=()=>img.replaceWith(document.createTextNode("Screenshot unavailable"));img.alt=path.split('/').pop();photos.append(img);
+ (async()=>{try{let url;if(vfs){let data=await vfs.read(path);if(!img.isConnected)return;url=URL.createObjectURL(new Blob([data],{type:'image/'+path.split('.').pop().replace('jpg','jpeg')}));urls.push(url)}else url=snapshot.files[path];img.src=url}catch{img.replaceWith('Unavailable: '+img.alt)}})()
+ }
+ for(const p of paths.filter(p=>p.startsWith(base)&&p.endsWith('.md'))){
+ const block=document.createElement('details');block.innerHTML='<summary>'+esc(p.slice(base.length))+'</summary><pre></pre>';$('#docs').append(block);block.ontoggle=async()=>{if(block.open)try{block.lastChild.textContent=await read(p)}catch{block.lastChild.textContent='Unavailable'}}
+ }
+}
+dialog.onclose=()=>{urls.forEach(u=>URL.revokeObjectURL(u));urls=[];$('article').replaceChildren()};
+$('#close').onclick=()=>dialog.close();
+$('#filters').oninput=render;
+$('#clear').onclick=()=>{stage=$('#q').value=$('#owner').value=$('#focusBy').value='';render()};
+document.onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.view){view=d.view;render()}if('stage'in d){stage=d.stage;render();$('#counts [data-stage="'+stage+'"]').focus()}if(d.id)openTask(tasks.find(t=>t.id===d.id))};
+$('#refresh').onclick=()=>load();
+$('#source').onchange=$('#revision').onchange=load;
+load();
+</script></html>
