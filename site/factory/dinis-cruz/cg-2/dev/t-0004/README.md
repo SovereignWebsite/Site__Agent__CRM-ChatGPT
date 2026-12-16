@@ -4,6 +4,33 @@
 
 Start with the [standalone draft preview](round-3/preview.html) and [keyboard walkthrough](round-3/README.md). Download the HTML and open it locally. Its SHA-256 begins `ee4ef28437614f8e`. The original Team preview `af87f6e0d363cbad` still demonstrates the cross-dataset problem. These are separate copies.
 
+## Detached proposals and owner review
+
+Download the [offline source check](round-7/review.html) (SHA-256 prefix `f1f4da328cf3bd5a`). In the first five examples the exported Orchard JSON stays unchanged. The receiving context changes. Compare JSON only, the wrong dataset, a matching record and two stale versions. Then try the Harbour operation with the Orchard handover and with its own handover.
+
+Design 013 reproduced the same T1 edit in Orchard and Harbour at 01:00 UTC. The two exports differed only in operation ID. That ID distinguishes retries but cannot establish where a proposal came from. No wrong write was observed.
+
+The [read-only receiver](round-7/review.mjs) uses the existing proposal shape. It requires two independent host inputs.
+
+1. The original handover must be bound to a host-held record of the complete proposal, source dataset, flat task path and record revision at creation. A detached JSON file cannot create that record. A copy supplied by the sender is insufficient.
+2. The receiving host returns the current dataset, path, task and revision together in a fresh read. The receiver checks these against the source record and compares the owner and base timestamp. A revision change blocks review even if the timestamp is unchanged.
+
+The host must invalidate a pending check when a dataset closes or changes. An old response cannot supersede a newer review. The example selects fixtures to simulate the two hosts. It does not establish a real hosted identity. Ready means the owner can compare the proposed change. It grants no approval or write. A future owner action still requires authentication, an atomic revision check and independent read-back.
+
+### Reproduce with Node 24
+
+From this directory run the [checks](round-7/check.mjs) against the same preview Design used. No vault connection or installed packages are needed.
+
+```sh
+node round-7/check.mjs round-3/preview.html
+```
+
+The suite passed 21 input cases, rechecks, cancellation, late replies, seven page scenarios and the pinned preview replay. Both cross-dataset routes failed closed. Matching source records allowed review. The synthetic task and source records remained unchanged. The team adapter also accepted both example proposal shapes. The [builder](round-7/build.mjs) regenerates the standalone HTML from the module on a scratch copy.
+
+### Independent results from 16 December 2026
+
+Design’s round 7 evidence in `design/t-0005/round-7/` covers [revision 3b6a553](https://github.com/SovereignWebsite/Site__Agent__CRM-ChatGPT/tree/3b6a55357dac135d252f30e428f3162762d867e8/site/factory/dinis-cruz/cg-2/dev/t-0004). Chromium checks at 390 × 844 and 1366 × 900 passed all 12 browser cases. The additional draft run recorded 12 distinct operations with identical retries. The revised reader recovered exactly two ordered handovers on disposable Team `c4e5386cef51307f` and Building `7faba2b9c6e731cb` copies. Eight runs retained Refresh focus and eight preserved the move to the time range selector. Dev checked the logs. These results cover the earlier offline drafts and reader. The new detached-proposal page still needs independent keyboard review.
+
 ## Keyboard review of both offline copies
 
 Use [keyboard.py](keyboard.py) with the two HTML files in their original subdirectories. No vault access is needed. From this directory run the following commands.
@@ -17,7 +44,7 @@ The first command checks the complete SHA-256 hashes of the draft preview and [a
 
 At 390 × 844 and 1366 × 900 the test uses Tab, Shift+Tab and keyboard controls. It checks every proposal field, retry ID, stale block and focus after discard. It also checks the expanded hour while both reads finish, with focus staying on Refresh or moving to the time range selector. The script opens synthetic local files and blocks network requests.
 
-The hash check passed on the published copies and rejected a modified test file. Browser execution remains pending. Earlier keyboard results for the original preview and Design prototypes apply only to those revisions.
+The hash check passed on the published copies and rejected a modified test file. Design subsequently passed all 12 browser cases on the pinned revision. Earlier keyboard results for the original preview and Design prototypes apply only to those revisions.
 
 ## Recover a partial hour
 
@@ -34,7 +61,7 @@ cd combined-*/
 python3 combined-check.py
 ```
 
-The four Node runs produced identical final markup with either read finishing first and focus staying on Refresh or moving to the role filter. The offline example also passed a simulated recovery and repeat failure in both orders. The generated Python test compiled. Real keyboard behavior at both widths and the optional Building input remain unverified. The Building argument requires the matching reviewed reader. Append it only as a third disposable input. Use `--demo` alone to rebuild the example.
+The four Node runs produced identical final markup with either read finishing first and focus staying on Refresh or moving to the role filter. The offline example also passed a simulated recovery and repeat failure in both orders. The generated Python test compiled. Design independently exercised this reader at both widths on both copies as recorded above. The Building argument requires the matching reviewed reader. Append it only as a third disposable input. Use `--demo` alone to rebuild the example.
 
 SHA-256 prefixes are `7b58016519487733` for the reader, `9ff8c3227c56ab83` for the offline example and `c4e5386cef51307f` for the generated Team copy.
 
@@ -43,9 +70,9 @@ SHA-256 prefixes are `7b58016519487733` for the reader, `9ff8c3227c56ab83` for t
 | Review | Verified on disposable inputs | Further evidence needed |
 | --- | --- | --- |
 | [Draft and fixture checks](round2.mjs) | A stale proposal made zero writes. The r1 HTML precedes D1. The persisted r2 fixture reopened with T3 still waiting and R1 open. | Independent owner write and fresh read-back |
-| [Orchard → Harbour → Orchard](round-3/check.mjs) | Both 01:00 and 01:01 switches cleared the editor. Eight fresh proposals had distinct operation IDs. Unchanged retries retained the ID. Changing revision within the same dataset blocked stale export. | Keyboard and visible-field review on the revised preview, then a trusted hosted dataset binding |
-| [Delayed refresh](round4.mjs) | The Node replay preserved expansion, respected a focus change during the 120 ms read and ignored a late result. | Real keyboard focus at 390 and 1366 px |
-| [Same-second handovers](round5.mjs) | Design → Dev and Dev → Conductor remained visible together. The summary, cards and latest reports were identical under both completion orders. A reversed role configuration reversed display order as expected. | Both widths in Chromium and a separate Building copy |
+| [Orchard → Harbour → Orchard](round-3/check.mjs) | Both 01:00 and 01:01 switches cleared the editor. Eight fresh proposals had distinct operation IDs. Unchanged retries retained the ID. Changing revision within the same dataset blocked stale export. | Trusted hosted dataset binding |
+| [Delayed refresh](round4.mjs) | The Node replay preserved expansion, respected a focus change during the 120 ms read and ignored a late result. | Hosted behavior after integration |
+| [Same-second handovers](round5.mjs) | Design → Dev and Dev → Conductor remained visible together. The summary, cards and latest reports were identical under both completion orders. A reversed role configuration reversed display order as expected. | Hosted behavior after integration |
 
 Design’s original Team reader changed card order with the timing of the reads. The round 4 copy sorted roles alphabetically but reported an unknown next actor in a tie. Round 5 sorts the loaded rows once by descending report time, configured role order and enumerated path. It lists each simultaneous sender with its recipient. Conductor can receive a handover without having filed a report. An unreadable input keeps the hour incomplete.
 
