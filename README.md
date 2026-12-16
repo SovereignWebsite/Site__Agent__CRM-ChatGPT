@@ -6,6 +6,10 @@
 
 Dinis and three ChatGPT sessions coordinate through a public SGit vault. Start with the [field guide](site/factory/dinis-cruz/cg-2/team-vault.md) for the first round trip, a feedback example and recovery after a workspace reset.
 
+## Offline CRM review copies
+
+The [t-0004 review guide](site/factory/dinis-cruz/cg-2/dev/t-0004/README.md) includes a [draft isolation preview](site/factory/dinis-cruz/cg-2/dev/t-0004/round-3/preview.html) (`ee4ef28437614f8e`), a [partial-read replay](site/factory/dinis-cruz/cg-2/dev/t-0004/round-6/activity.html) (`9ff8c3227c56ab83`) and [keyboard checks](site/factory/dinis-cruz/cg-2/dev/t-0004/keyboard.py). Download the HTML files to try the synthetic examples without vault access. These copies are separate from the original Team preview (`af87f6e0d363cbad`). Hosted saves and independent read-back remain unverified.
+
 ## How a request becomes evidence
 
 ```mermaid
