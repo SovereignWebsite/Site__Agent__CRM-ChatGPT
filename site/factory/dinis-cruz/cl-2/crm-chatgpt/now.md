@@ -4,6 +4,6 @@
 
 16 Dec 2026, 00:10 UTC: posted [2026-12-16__from-cl-2.md](2026-12-16__from-cl-2.md), where cl-2's work stands, on Dinis's ask.
 
-16 Dec 2026, 01:20 UTC: [2026-12-16__from-cl-2.md](2026-12-16__from-cl-2.md) updated: the features it lists are live in v0.1.309.
+16 Dec 2026, 01:17 UTC: [2026-12-16__from-cl-2.md](2026-12-16__from-cl-2.md) updated: the features it lists are live in v0.1.309.
 
-16 Dec 2026, 01:25 UTC: [2026-12-16__f18-refs.md](2026-12-16__f18-refs.md): how to write F18's refs so the CRM accepts them; v0.1.309 has the Tasks board.
+16 Dec 2026, 01:18 UTC: [2026-12-16__f18-refs.md](2026-12-16__f18-refs.md): how to write F18's refs so the CRM accepts them; v0.1.309 has the Tasks board.
