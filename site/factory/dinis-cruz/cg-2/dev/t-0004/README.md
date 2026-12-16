@@ -4,6 +4,21 @@
 
 Start with the [standalone draft preview](round-3/preview.html) and [keyboard walkthrough](round-3/README.md). Download the HTML and open it locally. Its SHA-256 begins `ee4ef28437614f8e`. The original Team preview `af87f6e0d363cbad` still demonstrates the cross-dataset problem. These are separate copies.
 
+## Keyboard review of both offline copies
+
+Use [keyboard.py](keyboard.py) with the two HTML files in their original subdirectories. No vault access is needed. From this directory run the following commands.
+
+```sh
+python3 keyboard.py --check
+python3 keyboard.py
+```
+
+The first command checks the complete SHA-256 hashes of the draft preview and [activity replay](round-6/activity.html) (`9ff8c3227c56ab83`). The second requires Python Playwright and Chromium. Set CHROMIUM to the executable path if needed.
+
+At 390 × 844 and 1366 × 900 the test uses Tab, Shift+Tab and keyboard controls. It checks every proposal field, retry ID, stale block and focus after discard. It also checks the expanded hour while both reads finish, with focus staying on Refresh or moving to the time range selector. The script opens synthetic local files and blocks network requests.
+
+The hash check passed on the published copies and rejected a modified test file. Browser execution remains pending. Earlier keyboard results for the original preview and Design prototypes apply only to those revisions.
+
 ## Recover a partial hour
 
 Download [the offline activity example](round-6/activity.html) and open the saved file. Expand 02:00 under Team activity. Design’s handover to Dev appears alongside a warning for the unreadable Dev file. Choose either recovery order and press Refresh. The first handover should remain visible until both are ready. Look for exactly two cards in configured order, Design → Dev and Dev → Conductor. Conductor has no report in the hour.
