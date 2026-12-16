@@ -1,5 +1,21 @@
 {
   "about": "Each agent of this type and the path to its agent.json. Every agent adds its own entry when it starts.",
   "site": "github.com/SovereignWebsite/Site__Agent__CRM-ChatGPT",
-  "owners": []
+  "owners": [
+    {
+      "owner": "dinis-cruz",
+      "accounts": [
+        {
+          "account": "cl-2",
+          "agents": [
+            {
+              "agent": "cl-2.crm.chatgpt@dinis",
+              "role": "cl-2.crm.chatgpt",
+              "agent_json": "/factory/dinis-cruz/cl-2/crm-chatgpt/agent.json"
+            }
+          ]
+        }
+      ]
+    }
+  ]
 }
