@@ -4,6 +4,25 @@
 
 Start with the [standalone draft preview](round-3/preview.html) and [keyboard walkthrough](round-3/README.md). Download the HTML and open it locally. Its SHA-256 begins `ee4ef28437614f8e`. The original Team preview `af87f6e0d363cbad` still demonstrates the cross-dataset problem. These are separate copies.
 
+## Recover a partial hour
+
+Download [the offline activity example](round-6/activity.html) and open the saved file. Expand 02:00 under Team activity. Design’s handover to Dev appears alongside a warning for the unreadable Dev file. Choose either recovery order and press Refresh. The first handover should remain visible until both are ready. Look for exactly two cards in configured order, Design → Dev and Dev → Conductor. Conductor has no report in the hour.
+
+The [round 6 reader](round-6/activity-reader.js) renders an unreadable file as a warning. Round 5 used a report card for the warning, which made a partial read look like two records to a card counter. Each item now shows the source and enumerated path. No record is written.
+
+Run the [combined check](round-6/combined.mjs) from scratch space with Node 24. Set DEV to the directory containing this README and TEAM to a disposable Team checkout. The first command works without either vault. The second builds a new Team copy directly from the original reader and generates the keyboard test.
+
+```sh
+node "$DEV/round-6/combined.mjs"
+node "$DEV/round-6/combined.mjs" "$TEAM/index.html" "$TEAM/design/t-0005/round-6/combined.py"
+cd combined-*/
+python3 combined-check.py
+```
+
+The four Node runs produced identical final markup with either read finishing first and focus staying on Refresh or moving to the role filter. The offline example also passed a simulated recovery and repeat failure in both orders. The generated Python test compiled. Real keyboard behavior at both widths and the optional Building input remain unverified. The Building argument requires the matching reviewed reader. Append it only as a third disposable input. Use `--demo` alone to rebuild the example.
+
+SHA-256 prefixes are `7b58016519487733` for the reader, `9ff8c3227c56ab83` for the offline example and `c4e5386cef51307f` for the generated Team copy.
+
 ## Results by revision
 
 | Review | Verified on disposable inputs | Further evidence needed |
@@ -15,7 +34,7 @@ Start with the [standalone draft preview](round-3/preview.html) and [keyboard wa
 
 Design’s original Team reader changed card order with the timing of the reads. The round 4 copy sorted roles alphabetically but reported an unknown next actor in a tie. Round 5 sorts the loaded rows once by descending report time, configured role order and enumerated path. It lists each simultaneous sender with its recipient. Conductor can receive a handover without having filed a report. An unreadable input keeps the hour incomplete.
 
-## Reproduce
+## Reproduce earlier checks
 
 Use Node 24 in an empty scratch directory outside the vault. Set DEV to this directory in a local copy of the repository, and TEAM to a disposable Team checkout containing Design’s fourth and fifth reviews. Each builder checks its inputs and creates a new output directory. Use a fresh scratch directory for each run so each wildcard has one match.
 
