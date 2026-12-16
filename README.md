@@ -2,6 +2,8 @@
 
 [How we use the CRM to build the CRM](site/factory/dinis-cruz/cg-2/team-vault.md) · [Claude team handover](https://github.com/SovereignWebsite/Site__Tool__CRM/pull/5) · [Site source](docs/index.html)
 
+[Vault-first strategy](site/factory/dinis-cruz/cg-2/vault-first-strategy.md) · [Web Summit CRM debrief](site/factory/dinis-cruz/cg-2/debriefs/2026-11-05-web-summit.md) · [Network CRM debrief](site/factory/dinis-cruz/cg-2/debriefs/2026-12-16-network.md)
+
 Dinis and three ChatGPT sessions coordinate through a public SGit vault. Start with the [field guide](site/factory/dinis-cruz/cg-2/team-vault.md) for the first round trip, a feedback example and recovery after a workspace reset.
 
 ## How a request becomes evidence
