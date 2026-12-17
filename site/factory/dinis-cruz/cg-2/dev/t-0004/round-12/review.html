@@ -1,0 +1,457 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Daybook · Check the draft source</title>
+<style>
+*{box-sizing:border-box}body{background:#f6f5ef;color:#152f31;font:17px/1.48 system-ui;margin:0 auto;padding:0 5vw;max-width:1160px;overflow-wrap:anywhere}
+header,nav,.line{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+header{padding:18px 0;border-bottom:2px solid}strong,h1,h2{font-family:Georgia,serif;letter-spacing:-.03em}strong{font-size:27px}h1{font-size:clamp(36px,5vw,58px);line-height:1.04;margin:24px 0 12px}h2{font-size:30px;line-height:1.15;margin:12px 0}nav{justify-content:start;margin-top:18px}
+button{cursor:pointer;font:600 16px system-ui;color:#00594f;background:transparent;border:1px solid #a4b6af;border-radius:8px;padding:11px 15px;min-height:46px}button:hover{background:#dfede5}
+[aria-pressed=true],.primary,.primary:hover{background:#005c53;color:white}
+:focus-visible{outline:3px solid #ba5100;outline-offset:4px}main:focus{outline:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,344px),1fr));gap:18px;margin-top:20px}
+article+article{margin-top:16px}article{background:white;border:1px solid #cfdbd6;border-radius:14px;padding:clamp(18px,3vw,32px)}
+small,footer{font-size:14px;color:#455e60}b{font-size:14px;color:#005c53}i{font-style:normal;font-size:14px;font-weight:650;background:#edf0ef;border-radius:24px;padding:5px 12px}
+i.unread {background:#e1f3ed; color:#00594f}
+i.unread::before {content:''; display:inline-block; width:8px; height:8px; margin-right:6px; background:currentColor; border-radius:50%}
+footer{padding:18px 0;border-top:1px solid #a4b6af;margin-top:24px}p{margin:10px 0 16px}.paper{background:#f6f5ef;padding:18px;border-left:4px solid #007568}main{margin-top:18px}
+
+select {font:inherit; color:inherit; background:white; border:1px solid #748e89; padding:8px; border-radius:8px; min-height:44px; max-width:100%}
+.warning {border-left:5px solid #a7450b; max-width:640px; margin-top:24px}
+#notice:not(:empty) {margin-top:16px; padding:12px 16px; background:#f8e9bf}
+.empty {border-left:5px solid #007568; max-width:640px; margin-top:20px}
+.empty h2 {margin-top:0}
+#demo {display:flex; align-items:end; gap:12px; flex-wrap:wrap; margin-top:16px; font-size:14px}
+#demo label {display:grid; gap:4px; min-width:0}
+#demo select {width:100%}
+#demo button {font-size:14px}
+#demo small {flex-basis:100%}
+#demo[hidden] {display:none}
+</style>
+<header><strong>◩ Daybook</strong><small id="source"></small></header>
+<div id="demo"><label>Simulated source at next check
+<select>
+<option>Orchard · original</option>
+<option>Harbour · same IDs</option>
+<option>Orchard · revised agenda (r5)</option>
+<option>Offline</option>
+<option>Orchard · partial list</option>
+<option>Orchard · confirmed empty</option>
+<option>Orchard · missing page</option>
+<option>Orchard · confirmed single task</option>
+<option>Orchard · revision changed during read</option>
+<option>Orchard · second page omitted</option>
+<option>Orchard · revision moved at final check</option>
+<option>Orchard · edited agenda (still r4)</option>
+</select></label>
+<button type="button" id="restart" aria-describedby="reset-note">Restart preview</button>
+<small id="reset-note">Restart with the selected source to clear local read marks.</small>
+</div>
+<nav aria-label="Views"></nav><div role="status" id="notice"></div><main tabindex="-1"></main>
+<footer>Synthetic preview · Read marks reset on reload. No remote save or send. Independent verification unavailable.</footer>
+<script type="application/json" id="example">{
+ "dataset":"Orchard",
+ "files":{
+  "crm/tasks/t-0042.json":{"schema":"crm.task/1","id":"t-0042","title":"Offer two pilot dates","stage":"working","owner":"Design","next_step":"Select two dates before review.","updated_at":"2026-12-16T09:00:00Z"},
+  "crm/tasks/t-0043.json":{"schema":"crm.task/1","id":"t-0043","title":"Check agenda","stage":"waiting","owner":"Dev","next_step":"Confirm the review slot.","updated_at":"2026-12-16T09:05:00Z"},
+  "people/maya/drafts/dates.md":"Could we meet on Monday or Thursday?",
+  "people/maya/drafts/agenda.md":"Can we reserve ten minutes for the walkthrough?"
+ },
+ "links":[
+  {"task":"t-0042","person":"Maya Chen","org":"Northstar Labs","draft":"people/maya/drafts/dates.md","actor":"Design","revision":"r2"},
+  {"task":"t-0043","person":"Maya Chen","org":"Northstar Labs","draft":"people/maya/drafts/agenda.md","actor":"Review lead","revision":"r4"}
+ ]
+}
+</script>
+<script>// Read-only. The caller supplies a single coherent snapshot and the original selection.
+// Keep the route in memory. Only use the synthetic link table on reviewed copies.
+const text = value => typeof value === 'string' && value.trim() !== ''
+const one = list => list.length === 1 ? list[0] : undefined
+
+function taskSource(snapshot, route) {
+  const {dataset, id} = route ?? {}
+  if (!text(dataset) || snapshot?.dataset !== dataset ||
+      !text(id) || !/^[a-z0-9_-]+$/.test(id)) return
+  const {files, links} = snapshot
+  if (!files || !Array.isArray(links)) return
+  const path = 'crm/tasks/' + id + '.json'
+  const matches = Object.entries(files).filter(([,t]) => t?.schema === 'crm.task/1' && t.id === id)
+  if (one(matches)?.[0] !== path) return
+  const t = matches[0][1]
+  if (![t.owner,t.stage,t.updated_at].every(text)) return
+  const link = one(links.filter(l => l?.task === id))
+  if (!link || !text(link.revision) || !text(link.draft) ||
+      !/^people\/[a-zA-Z0-9_-]+\/drafts\/[a-zA-Z0-9_-]+\.(md|txt)$/.test(link.draft) ||
+      !one(links.filter(l => l?.draft === link.draft)) ||
+      !Object.hasOwn(files,link.draft) || !text(files[link.draft])) return
+  const readKey = JSON.stringify([dataset,id,link.draft,link.revision])
+  return {dataset,path,task:{...t},link:{...link},body:files[link.draft],readKey}
+}
+
+// Recheck before revealing or marking a selected draft. An inconsistent revision
+// or changed task requires a fresh selection. No implicit fallback to person.
+function reopen(snapshot, selected) {
+  if (!selected?.task || !selected.link) return
+  const current = taskSource(snapshot, {dataset:selected.dataset, id:selected.task.id})
+  if (!current || current.readKey !== selected.readKey || current.body !== selected.body) return
+  for (const key of ['owner','stage','updated_at','title','next_step'])
+    if (current.task[key] !== selected.task[key]) return
+  for (const key of ['actor','person','org'])
+    if (current.link[key] !== selected.link[key]) return
+  return current
+}
+
+
+const main=document.querySelector('main'),nav=document.querySelector('nav'),read=new Map()
+const el=(tag,...parts)=>{const x=document.createElement(tag);x.append(...parts);return x}
+function btn(label,run,cls=''){const x=el('button',label);x.className=cls;x.onclick=run;return x}
+function box(css,...items){const x=el('div',...items);x.className=css;return x}
+const views=['Today','Board','Organisation','Contacts']
+let view='Today',data
+
+function lookup(t){return taskSource(data,{dataset:data.dataset,id:t.id})}
+function resolve(t){return lookup(t)?.link}
+// Compare the exact text in memory. A parent can reuse a revision after an edit.
+function isRead(source) {
+  return read.get(source.readKey) === source.body
+}
+function mark(t,l){return !l?'Unresolved':isRead(lookup(t))?'Read':'Unread'}
+function openPanel(draw){
+ const previous=[...main.childNodes],trigger=document.activeElement,y=scrollY
+ main.replaceChildren(btn('← Back',()=>{
+  notice.textContent=''
+  main.replaceChildren(...previous)
+  main.querySelectorAll('i').forEach(x=>x.refresh())
+  trigger.focus({preventScroll:true});scrollTo(0,y)
+ }))
+ draw();main.focus({preventScroll:true});scrollTo(0,0)
+}
+
+const host = window.syntheticParent
+const demo = document.querySelector('#demo')
+const notice = document.querySelector('#notice')
+demo.hidden = !!host
+
+// Only the simulator supplies completeness. Never store this hint in a task.
+class IncompleteList extends Error {}
+
+// These two standalone examples share an inventory defined before any read.
+// Real datasets cannot inherit the demo inventory from a previous response.
+const example = JSON.parse(document.querySelector('#example').textContent)
+const examplePaths = Object.keys(example.files).filter(path => path.startsWith('crm/tasks/'))
+function matchesExample(dataset, paths) {
+  return [example.dataset, 'Harbour'].includes(dataset) &&
+    paths.size === examplePaths.length && examplePaths.every(path => paths.has(path))
+}
+
+async function snapshot() {
+  const fresh = await readSource()
+  if (!text(fresh?.dataset) || !Array.isArray(fresh.links) || !fresh.files ||
+      typeof fresh.files !== 'object' || Array.isArray(fresh.files) ||
+      (fresh.complete !== undefined && fresh.complete !== true))
+    throw new IncompleteList()
+
+  const paths = new Set()
+  for (const [path, task] of Object.entries(fresh.files)) {
+    if (!/^crm\/tasks\/[^/]+\.json$/.test(path)) {
+      if (task?.schema === 'crm.task/1') throw new IncompleteList()
+      continue
+    }
+    if (task?.schema !== 'crm.task/1' ||
+        ![task.id,task.stage,task.owner,task.updated_at].every(text) ||
+        path !== 'crm/tasks/'+task.id+'.json')
+      throw new IncompleteList()
+    paths.add(path)
+  }
+  if (fresh.links.some(link => !paths.has('crm/tasks/'+link?.task+'.json')))
+    throw new IncompleteList()
+  if (fresh.complete !== true) {
+    const hasOpenTask = [...paths].some(path => !['done','parked'].includes(fresh.files[path].stage))
+    if (!hasOpenTask || !matchesExample(fresh.dataset, paths)) throw new IncompleteList()
+  }
+  return fresh
+}
+
+async function inventorySnapshot(parent) {
+  const check = ok => { if (!ok) throw new Error('Inventory unavailable') }
+  const text = value => typeof value === 'string' && value.trim() !== ''
+  const count = value => Number.isSafeInteger(value) && value >= 0
+  const {dataset,revision,pages,total,links} = structuredClone(await parent.head())
+  check(text(dataset) && text(revision) && count(pages) && count(total))
+  check(pages <= total && (pages > 0 || total === 0) && Array.isArray(links))
+  const scope = Object.freeze({dataset,revision})
+  function bound(reply) {
+    check(reply?.dataset === dataset && reply.revision === revision)
+  }
+  const paths = new Set()
+  for (let index=0; index<pages; index++) {
+    const page = await parent.page(scope,index)
+    bound(page)
+    check(page.index === index && Array.isArray(page.paths) && page.paths.length > 0)
+    for (const path of page.paths) {
+      check(text(path) && !paths.has(path) && paths.size < total)
+      check(/^(crm\/tasks\/[a-z0-9_-]+\.json|people\/[a-zA-Z0-9_-]+\/drafts\/[a-zA-Z0-9_-]+\.(md|txt))$/.test(path))
+      paths.add(path)
+    }
+  }
+  check(paths.size === total)
+  const files = Object.create(null)
+  for (const path of paths) {
+    const file = await parent.read(scope,path)
+    bound(file)
+    check(file.path === path && file.value != null)
+    if (path.startsWith('crm/tasks/')) {
+      check(file.value.schema === 'crm.task/1' && path === 'crm/tasks/'+file.value.id+'.json')
+    } else check(text(file.value))
+    files[path] = structuredClone(file.value)
+  }
+  for (const link of links)
+    check(paths.has('crm/tasks/'+link?.task+'.json') && paths.has(link?.draft))
+  const final = await parent.head()
+  bound(final)
+  check(final.total === total && final.pages === pages)
+  return {dataset,files,links,complete:true}
+}
+function simulate(copy,mode) {
+  const entries = Object.entries(copy.files)
+  const stamp = {dataset:copy.dataset,revision:'v1'}
+  const pages = Math.ceil(entries.length/2)
+  let heads = 0
+  return {
+    head:async()=>({
+      ...stamp,links:copy.links,total:entries.length,pages,
+      revision:++heads===2 && mode==='moved'?'v2':'v1'
+    }),
+    page:async(scope,index)=>{
+      if(mode==='omitted' && index===1)return undefined
+      return {...stamp,index,paths:entries.slice(index*2,index*2+2).map(([path])=>path)}
+    },
+    read:async(scope,path)=>({
+      ...stamp,path,value:copy.files[path],
+      revision:mode==='mixed' && path===entries.at(-1)[0]?'v2':'v1'
+    })
+  }
+}
+async function readSource() {
+  if (host && 'head' in host) return inventorySnapshot(host)
+  if (host) return structuredClone(await host.snapshot())
+  const copy = structuredClone(example)
+  const agenda = copy.links[1]
+  switch (demo.querySelector('select').selectedIndex) {
+    case 1:
+      copy.dataset = 'Harbour'
+      copy.files[agenda.draft] = 'Please review the harbour schedule.'
+      break
+    case 2:
+      agenda.revision = 'r5'
+      copy.files[agenda.draft] = 'Can we reserve twenty minutes instead?'
+      break
+    case 3: throw new Error('Offline')
+    case 4:
+      copy.files = {}
+      break
+    case 5:
+      return inventorySnapshot(simulate({dataset:copy.dataset,files:{},links:[]}))
+    case 6:
+    case 7: {
+      const removed = copy.links.shift()
+      delete copy.files['crm/tasks/'+removed.task+'.json']
+      delete copy.files[removed.draft]
+      if (demo.querySelector('select').selectedIndex === 7) copy.complete = true
+      break
+    }
+    case 8: return inventorySnapshot(simulate(copy,'mixed'))
+    case 9: return inventorySnapshot(simulate(copy,'omitted'))
+    case 10: return inventorySnapshot(simulate(copy,'moved'))
+    case 11:
+      copy.files[agenda.draft] = 'Can we move the review to Friday?'
+      break
+  }
+  return [4,6].includes(demo.querySelector('select').selectedIndex) ? copy : inventorySnapshot(simulate(copy))
+}
+
+// A late response must never change a different view or its read marks.
+async function check(button, selected, resume, returnTo) {
+  if (button.disabled) return
+  button.disabled = true
+  const paper = main.querySelector('.paper')
+  if (paper) paper.hidden = true
+  notice.textContent = 'Checking the source…'
+  let current, fresh
+  try {
+    fresh = await snapshot()
+    current = reopen(fresh, selected)
+  } catch {}
+  if (!button.isConnected) return
+  notice.textContent = ''
+  button.disabled = false
+  if (!current) {
+    const reason = !fresh ? 'The source is unavailable.' :
+      fresh.dataset !== selected.dataset ? 'The active dataset changed.' :
+      Array.isArray(fresh.links) && fresh.links.find(link => link?.task === selected.task.id)?.revision !== selected.link.revision ?
+        'The draft revision changed or is missing.' :
+      typeof fresh.files?.[selected.link.draft] === 'string' &&
+        fresh.files[selected.link.draft] !== selected.body ?
+        'The draft text changed. Check the latest version before marking it.' :
+      'The task or draft changed, or its link is unclear.'
+    recover(selected, reason, returnTo)
+    return
+  }
+  if (paper) paper.hidden = false
+  button.focus({preventScroll:true})
+  resume(current)
+}
+
+function recover(selected, reason, returnTo) {
+  // Do not expose the old queue through a different view during recovery.
+  nav.replaceChildren()
+  const {task, dataset, link} = selected || {}
+  const retry = btn('Refresh tasks', async () => {
+    retry.disabled = true
+    notice.textContent = 'Loading tasks…'
+    try {
+      const fresh = await snapshot()
+      if (!retry.isConnected) return
+      render(fresh)
+      if (!task || main.querySelector('.empty')) return
+      const target = document.getElementById('open-' + task.id)
+      const latest = taskSource(fresh, {dataset, id:task.id})
+      const edited = latest && latest.readKey === selected.readKey && latest.body !== selected.body
+      if (target && edited) {
+        notice.textContent = task.id + ' · Text changed under ' + link.revision + '. ' +
+          (isRead(latest) ? 'Previously read on this page.' : 'Unread. Open the task to review it.')
+      } else {
+        notice.textContent = fresh.dataset + (target ?
+          ' · Check the task and select it again.' : ' · The task is no longer listed.')
+      }
+      if (target) {
+        scrollTo(0, returnTo)
+        target.focus({preventScroll:true})
+        target.scrollIntoView({block:'nearest'})
+      }
+    } catch (error) {
+      if (!retry.isConnected) return
+      notice.textContent = error instanceof IncompleteList
+        ? 'Task count unavailable. The list may be incomplete. Try refreshing again.'
+        : 'Tasks unavailable. Reconnect and try again.'
+      retry.disabled = false
+      retry.focus()
+    }
+  }, 'primary')
+  retry.setAttribute('aria-describedby','notice')
+  main.replaceChildren(task ? el('article',
+    el('small', dataset + ' · ' + task.id + ' · ' + link.revision),
+    el('h1','Draft hidden'), el('p', reason + ' Your read marks haven’t changed.'),
+    el('p','Refresh the list and check the owner and source before inspecting again.'), retry)
+    : el('article', el('h1','Tasks unavailable'),
+      el('p','Refresh to check the full list before opening a task.'), retry))
+  main.firstChild.className = 'warning'
+  scrollTo(0,0)
+  if (task) main.focus()
+  else retry.focus()
+}
+
+function detail(t,l) {
+  const selected = lookup(t)
+  const returnTo = scrollY
+  openPanel(() => {
+    main.append(el('h1',t.title), el('b',t.id+' · '+t.stage+' · Owner '+t.owner))
+    if (!selected) {
+      main.append(el('p','Source unresolved. Ask the owner for one verified draft link.'))
+      return
+    }
+    const inspect = btn('Inspect draft', () => check(inspect, selected, current => openPanel(() => {
+      const id = current.readKey
+      const toggle = btn('', () => check(toggle, selected, () => {
+        if (isRead(current)) read.delete(id)
+        else read.set(id, current.body)
+        update()
+        notice.textContent = (isRead(current) ? 'Read' : 'Unread') + ' on this page only. Task still open.'
+      }, returnTo), 'primary')
+      const update = () => toggle.textContent = isRead(current) ? 'Mark as unread' : 'Mark as read'
+      update()
+      main.append(el('h1',t.title), el('b',t.id+' · Draft only'), box('paper',current.body),
+        el('p',el('small',l.draft+' · '+l.revision)), toggle)
+    }), returnTo), 'primary')
+    const action = el('article',el('small',l.person+' · '+l.org),el('h2','Next · '+l.actor),
+      el('p',t.next_step),inspect)
+    main.append(box('grid',action,el('article',el('h2','Evidence'),el('p',selected.path),
+      el('p','Task updated '+t.updated_at),el('small',l.draft+' · '+l.revision))))
+  })
+}
+function taskCount(n) { return n === 1 ? '1 open task' : n+' open tasks' }
+function show(v){
+ notice.textContent=''
+ view=v
+ const tasks=Object.entries(data.files).filter(([path,t])=>t?.schema==='crm.task/1'&&path==='crm/tasks/'+t.id+'.json').map(([,t])=>t).filter(t=>!["done","parked"].includes(t.stage))
+ const names=[...new Set(tasks.map(t=>resolve(t)?.person).filter(Boolean))]
+ nav.replaceChildren(...views.map(name=>{const x=btn(name,()=>show(name));x.setAttribute('aria-pressed',name===v);return x}))
+ const grid=box('grid')
+ main.replaceChildren(el('h1',v))
+ if (!tasks.length) {
+   const empty = el('article', el('h2','0 open tasks'),
+     el('p',data.dataset + ' returned no open tasks. Refresh to check for new work.'),
+     btn('Refresh tasks',start))
+   empty.className = 'empty'
+   main.append(empty)
+   main.focus({preventScroll:true})
+   scrollTo(0,0)
+   return
+ }
+ main.append(box('line',el('span',taskCount(tasks.length)),btn(names.length+(names.length===1?' person':' people'),()=>show('Contacts'))),grid)
+ if(v==='Contacts')for(const name of names)grid.append(el('article',el('h2',name),el('p',taskCount(tasks.filter(t=>resolve(t)?.person===name).length))))
+ else {
+ const groups=new Map()
+ for(const t of tasks){
+ const l=resolve(t),status=el('i')
+ status.id='status-'+t.id
+ status.refresh=()=>{
+   status.textContent=mark(t,l)
+   status.className=status.textContent==='Unread'?'unread':''
+ }
+ status.refresh()
+ let target=grid
+ if(v==='Board'||v==='Organisation'){
+  const group=v==='Board'?t.stage:l?.org||'Unresolved'
+  if(!groups.has(group)){
+   const section=el('section',el('h2',group))
+   groups.set(group,section)
+   grid.append(section)
+  }
+  target=groups.get(group)
+ }
+ const launch=btn('Open '+t.id,()=>detail(t,l),'primary')
+ launch.id='open-'+t.id
+ launch.setAttribute('aria-describedby',status.id)
+ target.append(el('article',box('line',el('b',t.id+' · '+t.stage),status),el('h2',t.title),el('small',l?(v==='Organisation'?l.org:l.person):'Source unresolved'),el('p','Owner · '+t.owner),el('p',l?'Next · '+l.actor:'Check the link'),launch))
+ }
+ }
+ main.focus({preventScroll:true});scrollTo(0,0)
+}
+function render(snapshot) {
+  data = snapshot
+  document.querySelector('#source').textContent = data.dataset+' / Read only'
+  show(view)
+}
+async function start(event) {
+  const trigger = event?.currentTarget
+  if (trigger) trigger.disabled = true
+  try {
+    const fresh = await snapshot()
+    if (!trigger || trigger.isConnected) render(fresh)
+  } catch (error) {
+    if (trigger && !trigger.isConnected) return
+    notice.textContent = error instanceof IncompleteList
+      ? 'Task count unavailable. The source has not confirmed the full list.'
+      : 'Task count unavailable. Check your connection and try again.'
+    recover()
+  }
+}
+if (!host) document.querySelector('#restart').onclick = () => {
+  read.clear()
+  data = undefined
+  view = 'Today'
+  document.querySelector('#source').textContent = ''
+  start()
+}
+start()
+</script></html>
