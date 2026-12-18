@@ -1,0 +1,38 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -25,7 +25,8 @@
+ .badge.bad{background:var(--bad-bg);color:var(--bad)}
+ nav{display:flex;flex-wrap:wrap;gap:6px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:2}
+ nav button{font:inherit;font-size:14px;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:16px;padding:4px 12px;cursor:pointer}
+-nav :is(button,a){min-height:44px;scroll-margin-block:8px}
++nav:not([data-compact]){position:static}
++nav :is(button,a){max-width:100%;overflow-wrap:anywhere;min-height:44px;scroll-margin-block:8px}
+ nav a.admin-link{display:inline-flex;align-items:center}
+ nav :focus-visible,.stat:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+ /* A wrapped, sticky menu can cover the focused Overview card. */
+@@ -499,6 +500,15 @@
+   if (!used.has('overview')) more.unshift(VIEWS[0]);
+   return { main, more };
+ }
++// Leave a tall, translated menu in flow. A normal one or two rows occupies
++// 65 or 115 CSS pixels including padding and border. Never assume a row count.
++const menuBar = document.getElementById('nav');
++function measureMenu() {
++  const height = menuBar.offsetHeight;
++  menuBar.toggleAttribute('data-compact', height > 0 && height <= 120);
++}
++const menuSize = typeof ResizeObserver === 'function' ? new ResizeObserver(measureMenu) : null;
++menuSize?.observe(menuBar);
+ function renderNav() {
+   const all = [...VIEWS], top = all.some(([id]) => id === route.view) ? route.view : { person: 'people', org: 'orgs', file: 'files', draft: 'drafts', checks: 'overview', mailbox: 'inbox' }[route.view];
+   const btn = ([id, name, n]) => { const c = n(); return h('button', { type: 'button', 'data-view': id, 'aria-current': id === top ? 'page' : null, onclick: () => { trail = []; route = { view: id }; render(); } }, name, c != null ? h('span', { class: 'n' }, c) : null); };
+@@ -507,6 +517,9 @@
+   // A vault that has its own admin pages (admin/index.html, only the CRM team vault today) gets a link to them; the host
+   // follows the link inside the vault.
+   if ((ALL || []).some((f) => f.path === 'admin/index.html')) document.getElementById('nav').append(h('a', { href: 'admin/index.html', class: 'admin-link' }, 'Admin'));
++  // Measure before restoring focus. A later observer callback tracks font
++  // and viewport changes. Without an observer leave the menu in flow.
++  if (menuSize) measureMenu();
+ }
+ // ---------- what the current view shows, for a panel that talks about it (cl-1.crm.llm, 1 Dec 2026) ----------
+ // window.__crmView = { title, vault, confidential (the manifest's: true, false or null when unsaid), view, records: [{ kind, data }] }: only what this view shows, already redacted
