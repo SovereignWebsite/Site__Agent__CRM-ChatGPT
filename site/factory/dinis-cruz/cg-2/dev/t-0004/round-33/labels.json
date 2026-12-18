@@ -1,0 +1,10 @@
+[
+  {"id":"contacts","title":"Pessoas e contactos da organização"},
+  {"id":"today","title":"Resumo das atividades de hoje"},
+  {"id":"board","title":"Oportunidades comerciais em curso"},
+  {"id":"hot","title":"Oportunidades com prioridade elevada"},
+  {"id":"follow-ups","title":"Acompanhamento de pedidos pendentes"},
+  {"id":"outbox","title":"Mensagens a aguardar aprovação"},
+  {"id":"inbox","title":"Mensagens recebidas pela equipa"},
+  {"id":"files","title":"Ficheiros e documentos da organização"}
+]
