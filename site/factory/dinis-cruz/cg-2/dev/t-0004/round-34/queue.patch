@@ -1,0 +1,62 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -109,6 +109,8 @@
+ .task-head button,.task-list summary{min-height:44px;font:600 15px/1.45 system-ui;cursor:pointer;padding:10px 12px}
+ .task-head button{border:1px solid var(--accent);border-radius:8px;color:var(--accent);background:var(--panel)}
+ .task-list summary{border-top:1px solid var(--line);color:var(--accent)}
++.task-source{display:block;margin:3px 0 0 1.1em;color:var(--warn);font-size:14px}
++.task-identity{display:block;margin:3px 0 0 1.1em;color:var(--mute);font-size:14px;font-weight:400}
+ .task-panel :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+ .task-panel :is(summary,button){scroll-margin-block:32vh}
+ </style>
+@@ -604,10 +606,21 @@
+   } else {
+     const tasks = CRM.taskBoard(V, NOW).filter(t => t.open);
+     status.textContent = tasks.length === 1 ? '1 open task in the listed files.' : tasks.length + ' open tasks in the listed files.';
+-    for (const task of tasks) {
++    // Compare the labels readers see, including redaction and collapsed spaces.
++    const counts = new Map();
++    const rows = tasks.map(task => {
++      const title = unsecret(task.title || task.id);
++      const key = title.trim().replace(/\s+/g, ' ').normalize().toLowerCase();
++      counts.set(key, (counts.get(key) || 0) + 1);
++      return { task, title, key };
++    });
++    for (const { task, title, key } of rows) {
+       const path = V.board_paths.tasks.get(task.id);
++      const identity = counts.get(key) > 1 && h('span', { class: 'task-identity' },
++        unsecret(task.id), ' · Owner ' + unsecret(task.owner || 'Unassigned'),
++        task.stage === 'waiting' && task.waiting_on ? ' · Waiting on ' + unsecret(task.waiting_on) : null);
+       const row = h('details', { 'data-path': path },
+-        h('summary', { 'aria-describedby': 'task-status' }, unsecret(task.title || task.id)),
++        h('summary', { 'aria-describedby': 'task-status' }, title, identity),
+         kv([['Owner', unsecret(task.owner || 'Unassigned')], ['Stage', unsecret(task.stage)],
+           ['Waiting on', unsecret(task.waiting_on || '')],
+           ['Next step', unsecret(task.next_step || 'No next step recorded')], ['Updated', unsecret(when(task.updated_at))],
+@@ -633,10 +646,25 @@
+       if (await start(refresh) === false) return;
+       const next = document.querySelector('.task-panel');
+       if (!next) return;
+-      const row = Array.from(next.querySelectorAll('details')).find(el => el.dataset.path === selected);
++      const rows = Array.from(next.querySelectorAll('.task-list details'));
++      const row = rows.find(el => el.dataset.path === selected);
+       if (row) restoreFocus(row.querySelector('summary'));
+       else {
+         if (selected && taskIssues) next.dataset.restore = selected;
++        else if (selected) {
++          // A matching filename can explain a lost selection, never restore it.
++          const file = selected.split('/').pop();
++          const other = rows.find(el => el.dataset.path.endsWith('/' + file));
++          const notice = next.querySelector('#task-status');
++          notice.className = 'msg warn';
++          if (other) {
++            notice.append(' The selected ID appears in a different folder. Check the source below.');
++            other.querySelector('summary').append(h('span', { class: 'task-source' },
++              'Check source · ' + unsecret(other.dataset.path)));
++          } else {
++            notice.append(' The selected file is no longer in the open task list.');
++          }
++        }
+         restoreFocus(next.querySelector('button'));
+       }
+     } catch {
