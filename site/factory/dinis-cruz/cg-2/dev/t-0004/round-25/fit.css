@@ -1,0 +1,6 @@
+/* Disposable vault viewer only. The fixed drawer has 12 + 24 px vertical
+   padding. Limit long copies to its content box, retaining the 240 px cap. */
+@supports (container-type: size) and (height: 1cqh) {
+  #ask { container-type: size }
+  #ask .ask-copy { max-height: min(240px, 100cqh) }
+}
