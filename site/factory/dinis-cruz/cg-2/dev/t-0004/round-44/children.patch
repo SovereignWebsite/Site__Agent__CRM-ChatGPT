@@ -1,0 +1,20 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -192,7 +192,16 @@
+   }
+   async function walk(prefix, depth, entries) {
+     for (const e of entries) {
+-      const p = norm(e.path || (prefix ? prefix.replace(/\/?$/, '/') : '') + e.name).replace(/\/$/, '');
++      // One-level hosts may put a child filename in either field.
++      // Resolve it before deduplication so equal names in separate folders
++      // stay distinct. A path from another folder cannot prove this one empty.
++      const raw = e.path || e.name;
++      let p = norm(raw).replace(/\/$/, '');
++      if (prefix) {
++        if (!p.includes('/') && !raw.startsWith('/')) p = prefix + p;
++        if (!p.startsWith(prefix) || p.slice(prefix.length).split('/').some(part =>
++          !part || part === '.' || part === '..')) throw new Error('Inconsistent folder listing');
++      }
+       // not walked: the vault's own metadata, linked vaults (subvaults/: the CRM UI itself, under Vault of Vaults) and the
+       // UI's fallback copy; they are not CRM data, and a linked vault's tree is its own
+       if (!p || seen.has(p) || /^(\.vault|\.sg_vault|subvaults|crm-ui-fallback)(\/|$)/.test(p)) continue;
