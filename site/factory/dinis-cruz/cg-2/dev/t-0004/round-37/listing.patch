@@ -1,0 +1,56 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -141,27 +141,35 @@
+ const READ_PREFIXES = ['manifest.json', 'crm/', 'board/', 'orgs/', 'people/', 'drafts/', 'sent/', 'mail/mailbox.json', 'mail/threads/', 'mail/raw/messages/', 'mail/clean/messages/'];
+ const norm = (p) => String(p || '').replace(/^\/+/, '');
+ const hasSg = () => typeof window.sg !== 'undefined' && window.sg && window.sg.vfs && typeof window.sg.vfs.list === 'function';
+-const isDir = (e) => e && (e.dir === true || /dir|folder|tree/i.test(String(e.type || '')) || String(e.path || '').endsWith('/'));
++const isDir = (e) => e && (e.dir === true || /dir|folder|tree/i.test(String(e.type || '')) || String(e.path || e.name || '').endsWith('/'));
+ 
+ async function listAll() {
+   const out = [], seen = new Set();
+-  async function walk(prefix, depth) {
+-    if (depth > 12) return;
+-    let entries;
+-    try { entries = await sg.vfs.list(prefix); } catch (e) { if (prefix === '') { entries = await sg.vfs.list('/'); } else throw e; }
+-    for (const e of entries || []) {
++  // Only an actual list can establish that a folder is empty. Reject
++  // incomplete listings before they enable a task count or a proposal.
++  function checked(entries) {
++    if (!Array.isArray(entries) || entries.some(e => {
++      const name = e?.path || e?.name;
++      return typeof name !== 'string' || !name.trim();
++    })) throw new Error('Incomplete vault listing');
++    return entries;
++  }
++  async function walk(prefix, depth, entries) {
++    for (const e of entries) {
+       const p = norm(e.path || (prefix ? prefix.replace(/\/?$/, '/') : '') + e.name).replace(/\/$/, '');
+       // not walked: the vault's own metadata, linked vaults (subvaults/: the CRM UI itself, under Vault of Vaults) and the
+       // UI's fallback copy; they are not CRM data, and a linked vault's tree is its own
+       if (!p || seen.has(p) || /^(\.vault|\.sg_vault|subvaults|crm-ui-fallback)(\/|$)/.test(p)) continue;
+       seen.add(p);
+-      if (isDir(e)) await walk(p + '/', depth + 1); else out.push({ path: p, size: e.size ?? null });
++      if (isDir(e)) {
++        if (depth < 12) await walk(p + '/', depth + 1, checked(await sg.vfs.list(p + '/')));
++      } else out.push({ path: p, size: e.size ?? null });
+     }
+   }
+   // The SG/App host's sg.vfs.list(prefix) is recursive (found 1 Dec 2026 on dev.vault.sgraph.ai: every entry under the
+   // prefix, full paths, folders ending in '/'): one call gives the whole tree. A host that lists one level is walked.
+-  const top = await sg.vfs.list('').catch(() => sg.vfs.list('/'));
+-  if ((top || []).some((e) => norm(e.path || e.name).replace(/\/$/, '').includes('/'))) {
++  const top = checked(await sg.vfs.list('').catch(() => sg.vfs.list('/')));
++  if (top.some((e) => norm(e.path || e.name).replace(/\/$/, '').includes('/'))) {
+     for (const e of top) {
+       const p = norm(e.path || e.name).replace(/\/$/, '');
+       if (!p || seen.has(p) || /^(\.vault|\.sg_vault|subvaults|crm-ui-fallback)(\/|$)/.test(p)) continue;
+@@ -169,7 +177,7 @@
+     }
+     return out;
+   }
+-  await walk('', 0);
++  await walk('', 0, top);
+   return out;
+ }
+ async function readSome(paths, onProgress) {
