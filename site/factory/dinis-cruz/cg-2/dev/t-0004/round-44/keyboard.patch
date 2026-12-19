@@ -1,0 +1,57 @@
+--- a/crm/tests/browser-vault-task-refresh.py
++++ b/crm/tests/browser-vault-task-refresh.py
+@@ -198,7 +198,7 @@
+     b = pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
+     print('Chromium', b.version)
+     for width in (390,1366,320):
+-        for case in ('recheckWalk','recheckFallback','recheckDeep','recheckStop','recheckFinish','recheckClose','recheckBlocked','recheckChanged','recheckEdited','recheckUnreadable','recheckNested','recheckLate','recheckRetained','one','both','listing','missingListing','partialListing','offlineManifest','absentManifest','largeManifest','invalidManifest','arrayManifest','bad','noOwner','held','delayed','changed','nested','recover','interrupted','closePending','closeReady','mixed','sameTitle','longSteps','oversize','directResize','expireButton','expireResult','expireCopy','expireQuestion','expireReview','brief','undated'):
++        for case in ('recheckLeaf','recheckLeafTaken','recheckWalk','recheckFallback','recheckDeep','recheckStop','recheckFinish','recheckClose','recheckBlocked','recheckChanged','recheckEdited','recheckUnreadable','recheckNested','recheckLate','recheckRetained','one','both','listing','missingListing','partialListing','offlineManifest','absentManifest','largeManifest','invalidManifest','arrayManifest','bad','noOwner','held','delayed','changed','nested','recover','interrupted','closePending','closeReady','mixed','sameTitle','longSteps','oversize','directResize','expireButton','expireResult','expireCopy','expireQuestion','expireReview','brief','undated'):
+             p = b.new_page(viewport=dict(width=width,height=480 if case in ('oversize', 'directResize') else 844))
+             p.set_default_timeout(3000)
+             p.route('**/*', lambda route: route.continue_() if route.request.url.startswith('file:') else route.abort())
+@@ -226,7 +226,27 @@
+                 press('nav button[data-view=files]')
+             ask(case=='delayed')
+             if case.startswith('recheck'):
+-                if case in ('recheckWalk','recheckFallback','recheckDeep'):
++                if case in ('recheckLeaf','recheckLeafTaken'):
++                    # A host lists filenames relative to the requested folder.
++                    # Keep the original files in crm/ and the active layout in board/.
++                    p.evaluate('''taken => {
++                        const rows = taken
++                            ? [{name:'t-0042.json'}, {name:'t-0043.json'}, {path:'org-task0001.json'}]
++                            : [{path:'t-0042.json'}, {path:'t-0043.json'}]
++                        const folders = new Map([
++                            ['', [{name:'manifest.json'}, {name:'crm/'}]],
++                            ['crm/', [{name:'tasks/'}]],
++                            ['crm/tasks/', rows]
++                        ])
++                        sg.vfs.list = async prefix => folders.get(prefix)
++                    }''', case=='recheckLeafTaken')
++                if case == 'recheckLeaf':
++                    confirm('board/tasks/org-task0001.json')
++                    refresh('normal')
++                    assert '2 open tasks' in status.inner_text()
++                    assert p.locator('.task-list summary').count() == 2
++                    assert not copies.count()
++                elif case in ('recheckWalk','recheckFallback','recheckDeep'):
+                     # Retry while one old list call is held. Releasing it must
+                     # neither walk another folder nor retry the obsolete root.
+                     # Adapted from Dev round 43. The root is itself one listing.
+@@ -366,6 +386,7 @@
+                     confirm('board/tasks/org-task0001.json')
+                 else:
+                     mode, reason = {
++                        'recheckLeafTaken': ('changed', 'ID is now in use'),
+                         'recheckChanged': ('changed', 'ID is now in use'),
+                         'recheckEdited': ('edited', 'manifest changed'),
+                         'recheckBlocked': ('one', 'could not be checked'),
+@@ -408,6 +429,8 @@
+                     p.keyboard.press('Enter')
+                     p.locator('.task-panel button:enabled').wait_for()
+                     assert 'open tasks' in status.inner_text()
++                    if case == 'recheckLeafTaken':
++                        assert '3 open tasks' in status.inner_text()
+                     ask()
+                     confirm('board/tasks/org-task0002.json' if mode == 'changed' else 'board/tasks/org-task0001.json')
+                     if case == 'recheckBlocked':
