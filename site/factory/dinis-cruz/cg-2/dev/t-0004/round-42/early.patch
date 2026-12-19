@@ -1,0 +1,58 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -206,10 +206,29 @@
+   await walk('', 0, top);
+   return out;
+ }
+-async function readSome(paths, onProgress) {
+-  const files = {}; let i = 0, done = 0;
+-  async function worker() { while (i < paths.length) { const p = paths[i++]; try { files[p] = await sg.vfs.readText(p); } catch (e) { files[p] = null; } if (++done % 20 === 0) onProgress(done, paths.length); } }
++// Use the same eight workers for loading and checking. Stop scheduling on
++// the first rejected check. The host may still settle in-flight reads.
++async function visitFiles(paths, accept, current = () => true) {
++  let index = 0, stopped = false;
++  async function worker() {
++    while (!stopped && current() && index < paths.length) {
++      const path = paths[index++];
++      let text = null;
++      try { text = await sg.vfs.readText(path); } catch { /* unreadable */ }
++      if (stopped || !current()) return;
++      try { accept(path, text); }
++      catch (error) { stopped = true; throw error; }
++    }
++  }
+   await Promise.all(Array.from({ length: 8 }, worker));
++}
++async function readSome(paths, onProgress) {
++  const files = {};
++  let done = 0;
++  await visitFiles(paths, (path, text) => {
++    files[path] = text;
++    if (++done % 20 === 0) onProgress(done, paths.length);
++  });
+   return files;
+ }
+ const isMail = (p) => /^mail\/[^/]+\/.+\.eml(\.sig)?$/.test(p);
+@@ -964,14 +983,15 @@
+     } else if (listed.length !== paths.size || listed.some(f => !paths.has(f.path))) {
+       reason = 'The task list or its manifest changed.';
+     } else if (!listed.some(f => f.size > 5 * 1024 * 1024)) {
+-      const fresh = await readSome([...paths], () => {});
+-      if (!current()) return expired;
+-      if (listed.every(f => typeof fresh[f.path] === 'string')) {
+-        if (listed.every(f => fresh[f.path] === RAWTEXT[f.path])) {
+-          return { copy: p.path + '\n' + JSON.stringify(p.after, null, 2) };
++      await visitFiles([...paths], (path, text) => {
++        if (typeof text !== 'string') throw new Error('Unreadable task input');
++        if (text !== RAWTEXT[path]) {
++          reason = 'A task or its manifest changed.';
++          throw new Error('Changed task input');
+         }
+-        reason = 'A task or its manifest changed.';
+-      }
++      }, current);
++      if (!current()) return expired;
++      return { copy: p.path + '\n' + JSON.stringify(p.after, null, 2) };
+     }
+   } catch { /* Never display host error details. */ }
+   if (!current()) return expired;
