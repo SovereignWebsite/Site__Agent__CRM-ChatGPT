@@ -1,0 +1,48 @@
+--- a/crm/llm/panel.mjs
++++ b/crm/llm/panel.mjs
+@@ -276,22 +276,43 @@
+   }
+   // A proposal: what would change, in words, and Confirm or Not now. Nothing changes until Confirm, and Confirm only does what
+   // the page's onConfirm allows (today: show the exact text to copy, until the vault grants a write).
++  let draftNumber = 0;
+   function proposalBlock(p) {
+     const box = el('div', { class: 'ask-proposal' }, el('p', { class: 'small' }, el('strong', {}, 'Proposed, not done: '), p.path ? `a change to ${p.path}` : 'a change'), el('pre', { class: 'ask-context' }, p.words || ''));
+-    const result = el('p', { class: 'small' });
+     const signal = agent.proposalSignal?.(p);
++    // Only the vault's revocable task cards use this copy-only interaction.
++    const number = signal && p.kind === 'task' ? ++draftNumber : 0;
++    const result = el('p', number ? { class: 'small ask-result', tabindex: '-1' } : { class: 'small' });
++    function report(button, text) {
++      result.textContent = text;
++      // Move focus before disabling the button, never after an async reply.
++      if (number && doc.activeElement === button) result.focus();
++    }
+     const confirm = el('button', { type: 'button', class: 'small ask-confirm', onclick: async () => {
++      if (number) report(confirm, 'Preparing task text…');
+       confirm.disabled = true; later.disabled = true;
+       try {
+         const r = agent.onConfirm ? await agent.onConfirm(p) : null;
+         if (signal?.aborted) return;
+         if (r?.done) result.textContent = r.message || 'Done: written to the vault.';
+         else if (r?.message) result.textContent = r.message;
++        else if (r?.copy && number) {
++          result.textContent = 'Task not saved. Check the ID in crm/tasks and board/tasks before adding this draft.';
++          const title = llm.unsecret(p.after?.title || '').replace(/\s+/gu, ' ').trim();
++          const chars = Array.from(title);
++          const label = chars.length > 42 ? chars.slice(0, 41).join('') + '…' : title || 'Task';
++          box.append(el('pre', { class: 'ask-context ask-copy', tabindex: '0', role: 'region',
++            'aria-label': 'Task path and draft JSON · Draft ' + number + ' · ' + label }, r.copy));
++          if (doc.activeElement === result) result.scrollIntoView?.({ block: 'center' });
++        }
+         else if (r?.copy) { result.textContent = 'Not written: this vault does not allow writes from the panel yet. Copy this and add it yourself:'; box.append(el('pre', { class: 'ask-context ask-copy' }, r.copy)); }
+         else result.textContent = 'Not written.';
+       } catch (e) { result.textContent = 'Not written: ' + e.message; }
+     } }, 'Confirm');
+-    const later = el('button', { type: 'button', class: 'quiet small', onclick: () => { confirm.disabled = true; later.disabled = true; result.textContent = 'Left as it was.'; } }, 'Not now');
++    const later = el('button', { type: 'button', class: 'quiet small', onclick: () => {
++      report(later, 'Left as it was.');
++      confirm.disabled = true; later.disabled = true;
++    } }, 'Not now');
+     box.append(el('div', { class: 'ask-buttons' }, confirm, later), result);
+     if (signal) {
+       const expire = () => {
