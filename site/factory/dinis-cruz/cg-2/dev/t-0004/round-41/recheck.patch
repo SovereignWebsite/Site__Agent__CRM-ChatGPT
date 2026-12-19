@@ -1,0 +1,56 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -934,6 +934,44 @@
+ let RAWTEXT = {};
+ function setSub(t) { document.getElementById('sub').textContent = t; }
+ function ready() { try { window.parent && window.parent !== window && window.parent.postMessage({ type: 'sg-app-ready' }, '*'); } catch (e) {} }
++// A local signal cannot see another reader taking the suggested ID.
++// Recheck only the task inputs. This is neither a lock nor a reservation.
++async function sameTaskInputs(signal, proposal) {
++  const relevant = f => f.path === 'manifest.json' || taskFile(f.path);
++  const expected = new Set(ALL.filter(relevant).map(f => f.path));
++  const source = RAWTEXT;
++  const id = proposal.after?.id;
++  if (!id || proposal.path !== CRM.taskPath(V, id) ||
++      expected.has('crm/tasks/' + id + '.json') || expected.has('board/tasks/' + id + '.json')) return false;
++  const current = (await listAll()).filter(relevant);
++  if (signal.aborted || current.length !== expected.size ||
++      current.some(f => !expected.has(f.path) || f.size > 5 * 1024 * 1024)) return false;
++  const fresh = await readSome([...expected], () => {});
++  return !signal.aborted && current.every(({ path }) =>
++    typeof fresh[path] === 'string' && fresh[path] === source[path]);
++}
++
++async function recheckDraft(proposal) {
++  const signal = proposalSources.get(proposal);
++  if (!signal || signal.aborted || signal !== taskLoad?.signal) return false;
++  let matched = false;
++  try { matched = await sameTaskInputs(signal, proposal); } catch { /* unavailable */ }
++  // A late failure must not invalidate a newer successful refresh.
++  if (signal.aborted || signal !== taskLoad?.signal) return false;
++  if (matched) return true;
++  pauseTasks();
++  const list = document.querySelector('.task-list');
++  const selected = list?.querySelector('details[open]')?.dataset.path;
++  if (selected) list.closest('.task-panel').dataset.restore = selected;
++  list?.replaceChildren();
++  const status = document.getElementById('task-status');
++  if (status) {
++    status.className = 'msg warn';
++    status.textContent = 'Task total unavailable. The draft inputs changed or could not be read. Refresh tasks to try again.';
++  }
++  return false;
++}
++
+ function updateTaskNotice() {
+   const notice = document.getElementById('ask-task-state');
+   if (!notice) return;
+@@ -1100,7 +1138,7 @@
+       taskCopyPreview,
+       // No write grant. Only offer copy text for the same completed task read.
+       onConfirm: async p => {
+-        if (p.kind === 'task' && (!taskLoad || proposalSources.get(p) !== taskLoad.signal))
++        if (p.kind === 'task' && !(await recheckDraft(p)))
+           return { message: 'Earlier proposal. Check the refreshed tasks and ask again.' };
+         return { copy: `${p.path || ''}\n${JSON.stringify(p.after || p, null, 2)}` };
+       },
