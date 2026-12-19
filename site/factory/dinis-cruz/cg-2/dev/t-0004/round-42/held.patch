@@ -1,0 +1,51 @@
+--- a/crm/tests/browser-vault-task-refresh.py
++++ b/crm/tests/browser-vault-task-refresh.py
+@@ -182,7 +182,7 @@
+     b = pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
+     print('Chromium', b.version)
+     for width in (390,1366,320):
+-        for case in ('recheckChanged','recheckEdited','recheckUnreadable','recheckNested','recheckLate','recheckRetained','one','both','listing','missingListing','partialListing','offlineManifest','absentManifest','largeManifest','invalidManifest','arrayManifest','bad','noOwner','held','delayed','changed','nested','recover','interrupted','closePending','closeReady','mixed','sameTitle','longSteps','oversize','directResize','expireButton','expireResult','expireCopy','expireQuestion','expireReview','brief','undated'):
++        for case in ('recheckBlocked','recheckChanged','recheckEdited','recheckUnreadable','recheckNested','recheckLate','recheckRetained','one','both','listing','missingListing','partialListing','offlineManifest','absentManifest','largeManifest','invalidManifest','arrayManifest','bad','noOwner','held','delayed','changed','nested','recover','interrupted','closePending','closeReady','mixed','sameTitle','longSteps','oversize','directResize','expireButton','expireResult','expireCopy','expireQuestion','expireReview','brief','undated'):
+             p = b.new_page(viewport=dict(width=width,height=480 if case in ('oversize', 'directResize') else 844))
+             p.set_default_timeout(3000)
+             p.route('**/*', lambda route: route.continue_() if route.request.url.startswith('file:') else route.abort())
+@@ -250,11 +250,23 @@
+                     mode, reason = {
+                         'recheckChanged': ('changed', 'ID is now in use'),
+                         'recheckEdited': ('edited', 'manifest changed'),
++                        'recheckBlocked': ('one', 'could not be checked'),
+                         'recheckUnreadable': ('one', 'could not be checked'),
+                     }[case]
+-                    if case == 'recheckUnreadable':
++                    if case in ('recheckUnreadable','recheckBlocked'):
+                         confirm('board/tasks/org-task0001.json')
+                         ask()
++                    if case == 'recheckBlocked':
++                        # Hold the second task until a new draft is visible.
++                        p.evaluate('''() => {
++                            const read = sg.vfs.readText
++                            sg.vfs.readText = async path => {
++                                if (!path.endsWith('/t-0043.json')) return read(path)
++                                sg.vfs.readText = read
++                                await new Promise(resolve => window.release = resolve)
++                                throw Error('synthetic-host-detail')
++                            }
++                        }''')
+                     p.evaluate('m => window.mode=m', mode)
+                     press('.ask-confirm')
+                     notice = cards.last.locator('.ask-earlier')
+@@ -280,6 +292,14 @@
+                     assert 'open tasks' in status.inner_text()
+                     ask()
+                     confirm('board/tasks/org-task0002.json' if mode == 'changed' else 'board/tasks/org-task0001.json')
++                    if case == 'recheckBlocked':
++                        assert copies.count() == 1
++                        before = copies.first.text_content()
++                        p.evaluate('window.release()')
++                        p.evaluate('new Promise(done => requestAnimationFrame(() => done(true)))')
++                        assert copies.count() == 1 and copies.first.text_content() == before
++                        assert '2 open tasks' in status.inner_text()
++                        assert 'synthetic-host-detail' not in p.locator('body').inner_text()
+                 check(case, not errors)
+                 p.close()
+                 continue
