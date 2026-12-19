@@ -1,0 +1,55 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -168,7 +168,12 @@
+ const hasSg = () => typeof window.sg !== 'undefined' && window.sg && window.sg.vfs && typeof window.sg.vfs.list === 'function';
+ const isDir = (e) => e && (e.dir === true || /dir|folder|tree/i.test(String(e.type || '')) || String(e.path || e.name || '').endsWith('/'));
+ 
+-async function listAll() {
++async function listAll(current = () => true) {
++  // A stopped draft check must not launch another folder listing or a
++  // fallback root request. Never return a partial tree as a complete one.
++  function ensureCurrent() {
++    if (!current()) throw new Error('Listing superseded');
++  }
+   const out = [], seen = new Set();
+   // Only an actual list can establish that a folder is empty. Reject
+   // incomplete listings before they enable a task count or a proposal.
+@@ -188,6 +193,7 @@
+       if (!p || seen.has(p) || /^(\.vault|\.sg_vault|subvaults|crm-ui-fallback)(\/|$)/.test(p)) continue;
+       seen.add(p);
+       if (isDir(e)) {
++        ensureCurrent();
+         if (depth < 12) await walk(p + '/', depth + 1, checked(await sg.vfs.list(p + '/')));
+       } else out.push({ path: p, size: e.size ?? null });
+     }
+@@ -195,7 +201,12 @@
+   // The SG/App host's sg.vfs.list(prefix) is recursive (found 1 Dec 2026 on dev.vault.sgraph.ai: every entry under the
+   // prefix, full paths, folders ending in '/'): one call gives the whole tree. A host that lists one level is walked.
+   let root;
+-  try { root = await sg.vfs.list(''); } catch { root = await sg.vfs.list('/'); }
++  try { root = await sg.vfs.list(''); }
++  catch {
++    ensureCurrent();
++    root = await sg.vfs.list('/');
++  }
++  ensureCurrent();
+   const top = checked(root);
+   if (top.some((e) => norm(e.path || e.name).replace(/\/$/, '').includes('/'))) {
+     for (const e of top) {
+@@ -206,6 +217,7 @@
+     return out;
+   }
+   await walk('', 0, top);
++  ensureCurrent();
+   return out;
+ }
+ // Adapted from Dev round 42. Use the same eight workers for loading and checking. Stop scheduling on
+@@ -978,7 +990,7 @@
+ 
+   let reason = 'The task files could not be checked.';
+   try {
+-    const listed = (await listAll()).filter(relevant);
++    const listed = (await listAll(current)).filter(relevant);
+     if (!current()) return expired;
+     if (listed.some(f => destinations.includes(f.path))) {
+       reason = 'The suggested ID is now in use.';
