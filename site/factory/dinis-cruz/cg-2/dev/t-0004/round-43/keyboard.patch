@@ -1,0 +1,58 @@
+--- a/crm/tests/browser-vault-task-refresh.py
++++ b/crm/tests/browser-vault-task-refresh.py
+@@ -182,7 +182,7 @@
+     b = pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
+     print('Chromium', b.version)
+     for width in (390,1366,320):
+-        for case in ('recheckStop','recheckFinish','recheckClose','recheckBlocked','recheckChanged','recheckEdited','recheckUnreadable','recheckNested','recheckLate','recheckRetained','one','both','listing','missingListing','partialListing','offlineManifest','absentManifest','largeManifest','invalidManifest','arrayManifest','bad','noOwner','held','delayed','changed','nested','recover','interrupted','closePending','closeReady','mixed','sameTitle','longSteps','oversize','directResize','expireButton','expireResult','expireCopy','expireQuestion','expireReview','brief','undated'):
++        for case in ('recheckWalk','recheckFallback','recheckStop','recheckFinish','recheckClose','recheckBlocked','recheckChanged','recheckEdited','recheckUnreadable','recheckNested','recheckLate','recheckRetained','one','both','listing','missingListing','partialListing','offlineManifest','absentManifest','largeManifest','invalidManifest','arrayManifest','bad','noOwner','held','delayed','changed','nested','recover','interrupted','closePending','closeReady','mixed','sameTitle','longSteps','oversize','directResize','expireButton','expireResult','expireCopy','expireQuestion','expireReview','brief','undated'):
+             p = b.new_page(viewport=dict(width=width,height=480 if case in ('oversize', 'directResize') else 844))
+             p.set_default_timeout(3000)
+             p.route('**/*', lambda route: route.continue_() if route.request.url.startswith('file:') else route.abort())
+@@ -210,7 +210,45 @@
+                 press('nav button[data-view=files]')
+             ask(case=='delayed')
+             if case.startswith('recheck'):
+-                if case in ('recheckStop', 'recheckFinish', 'recheckClose'):
++                if case in ('recheckWalk','recheckFallback'):
++                    # Retry while one old list call is held. Releasing it must
++                    # neither walk another folder nor retry the obsolete root.
++                    p.evaluate('''fallback => {
++                        const tree = new Map([
++                            ['', [{name:'manifest.json'}, {name:'crm',dir:true}]],
++                            ['crm/', [{name:'tasks',dir:true}]],
++                            ['crm/tasks/', [{name:'t-0042.json'}, {name:'t-0043.json'}]]
++                        ])
++                        window.listCalls = []
++                        let first = true
++                        sg.vfs.list = async prefix => {
++                            listCalls.push(prefix)
++                            if (first && prefix === (fallback ? '' : 'crm/')) {
++                                first = false
++                                await new Promise(resolve => window.releaseOld = resolve)
++                                if (fallback) throw Error('obsolete synthetic listing')
++                            }
++                            return tree.get(prefix)
++                        }
++                    }''', case=='recheckFallback')
++                    press('.ask-confirm')
++                    p.wait_for_function("typeof window.releaseOld === 'function'")
++                    assert not copies.count()
++                    p.keyboard.press('Tab')
++                    assert cards.first.locator('.ask-check-stop').evaluate('e => e === document.activeElement')
++                    p.keyboard.press('Space')
++                    assert cards.first.locator('.ask-confirm').evaluate('e => e === document.activeElement && !e.disabled')
++                    p.keyboard.press('Enter')
++                    copies.first.wait_for()
++                    before = copies.first.text_content()
++                    calls = p.evaluate('listCalls.slice()')
++                    assert calls == ([''] if case=='recheckFallback' else ['', 'crm/']) + ['', 'crm/', 'crm/tasks/']
++                    p.evaluate('window.releaseOld()')
++                    p.evaluate('new Promise(done => requestAnimationFrame(() => done(true)))')
++                    assert p.evaluate('listCalls.slice()') == calls
++                    assert copies.count() == 1 and copies.first.text_content() == before
++                    assert '2 open tasks' in status.inner_text()
++                elif case in ('recheckStop', 'recheckFinish', 'recheckClose'):
+                     # Stop a single read-only check, then retry before it settles.
+                     p.evaluate('''() => {
+                         const read = sg.vfs.readText
