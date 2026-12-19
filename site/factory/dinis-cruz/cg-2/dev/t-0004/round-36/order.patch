@@ -1,0 +1,22 @@
+--- a/crm/model/crm.mjs
++++ b/crm/model/crm.mjs
+@@ -2130,8 +2130,17 @@
+ // The task board: open tasks first, in stage order, overdue first within a stage.
+ export function taskBoard(v, now) {
+   const order = new Map(TASK_STAGES.map((s, i) => [s.id, i]));
+-  return (v.tasks || []).map((t) => ({ ...t, open: !TASK_DONE.has(t.stage), overdue: !!(t.next_step_due && !TASK_DONE.has(t.stage) && taskDueEnd(t.next_step_due) < now) }))
+-    .sort((a, b) => (b.open - a.open) || (order.get(a.stage) - order.get(b.stage)) || (b.overdue - a.overdue) || String(a.next_step_due || '9').localeCompare(String(b.next_step_due || '9')) || a.id.localeCompare(b.id));
++  // Rank only real calendar days. Keep missing and invalid dates together
++  // by ID, without exposing a sort key or overwriting the recorded value.
++  return (v.tasks || []).map((t) => {
++    const end = taskDueEnd(t.next_step_due);
++    const open = !TASK_DONE.has(t.stage);
++    return { task: { ...t, open, overdue: open && end < now },
++      rank: Number.isFinite(end) ? end : Number.MAX_SAFE_INTEGER };
++  }).sort(({ task: a, rank: x }, { task: b, rank: y }) =>
++    (b.open - a.open) || (order.get(a.stage) - order.get(b.stage)) ||
++    (b.overdue - a.overdue) || (x - y) || a.id.localeCompare(b.id)
++  ).map(({ task }) => task);
+ }
+ function answerTaskFiles(v, d, { option, note, by, at, source }) {
+   const opt = (d.options || []).find((o) => o.id === option);
