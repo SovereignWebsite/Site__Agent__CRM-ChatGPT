@@ -1,0 +1,55 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -285,12 +285,16 @@
+ }
+ 
+ // ---------- safety: never show a secret ----------
+-const HIDE = /^(code|verifier|sig|signature|token|access_token|secret|passphrase|password|private|private_key|vault_key|key_code|read_key|write_key)$/i;
++// Share Ask's field and text filters. Keep the viewer's whole-value
++// protection for marked strings. Project into a new object for display.
+ const SECRET_TEXT = /BEGIN [A-Z ]*PRIVATE KEY|\bk1\.[A-Za-z0-9_-]{60,}|\bm1\.[A-Za-z0-9_-]{60,}/;
+ function redact(x) {
+   if (Array.isArray(x)) return x.map(redact);
+-  if (x && typeof x === 'object') { const o = {}; for (const [k, v] of Object.entries(x)) o[k] = HIDE.test(k) ? '[hidden]' : redact(v); return o; }
+-  if (typeof x === 'string' && SECRET_TEXT.test(x)) return '[hidden]';
++  if (x && typeof x === 'object') {
++    return Object.fromEntries(Object.entries(x).map(([key, value]) =>
++      [key, LLM.HIDE_FIELD.test(key) ? '[hidden]' : redact(value)]));
++  }
++  if (typeof x === 'string') return SECRET_TEXT.test(x) ? '[hidden]' : LLM.unsecret(x);
+   return x;
+ }
+ 
+@@ -743,7 +747,7 @@
+   }
+   button.addEventListener('click', () => {
+     if (!body.hidden) return close();
+-    const note = h('p', { class: 'note', id: id + '-note' }, 'Read-only JSON from the last load. Refresh tasks to check for changes.');
++    const note = h('p', { class: 'note', id: id + '-note' }, 'Filtered JSON from the last load. Some values may be hidden. Refresh tasks to check for changes.');
+     const preview = h('pre', { tabindex: '0', role: 'region', 'aria-label': 'Source record · ' + label,
+       'aria-describedby': note.id });
+     try {
+--- a/crm/tests/browser-vault-task-reads.py
++++ b/crm/tests/browser-vault-task-reads.py
+@@ -124,6 +124,10 @@
+     data = json.loads(record.text_content())
+     assert data['id'] == 't-0043' and data['next_step'] == 'Confirm the review slot.'
+     assert data['history'][0]['token'] == '[hidden]' and 'synthetic-marker' not in record.text_content()
++    assert data['history'][0]['extra'] == [dict(api_key='[hidden]',apiKey='[hidden]',
++        refresh_token='[hidden]',label='Keep this field')]
++    assert 'Filtered JSON' in row.locator('.task-record .note').inner_text()
++    assert p.evaluate("JSON.parse(files['crm/tasks/t-0043.json']).history[0].extra[0].api_key") == 'synthetic-marker'
+     assert '<b>annotation</b>' in record.text_content() and not record.locator('b').count()
+     assert [reads,context] == p.evaluate('[window.readCount, JSON.stringify(window.__crmView)]')
+     if os.getenv('CAPTURE'):
+@@ -434,7 +438,9 @@
+                     const key = 'crm/tasks/t-0043.json'
+                     const task = JSON.parse(files[key])
+                     task.history = [{stage:'waiting',by:'<b>annotation</b>',at:task.updated_at,
+-                        token:'synthetic-marker',note:'W'.repeat(600)}]
++                        token:'synthetic-marker',note:'W'.repeat(600),
++                        extra:[{api_key:'synthetic-marker',apiKey:'synthetic-marker',
++                            refresh_token:'synthetic-marker',label:'Keep this field'}]}]
+                     files[key] = JSON.stringify(task)
+                 }''')
+                 refresh('leaf')
