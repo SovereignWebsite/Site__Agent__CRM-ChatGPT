@@ -1,0 +1,16 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -915,6 +915,13 @@
+   const records = Object.entries(files).filter(([path, t]) => t != null && !taskAttachment(path));
+   const withoutTasks = () => CRM.readVault(Object.fromEntries(records.filter(([path]) => !taskFile(path))));
+   let model = issues ? withoutTasks() : CRM.readVault(Object.fromEntries(records));
++  // The manifest routes new drafts. Keep the last successful model if a
++  // listed manifest is unreadable or a known board loses it on refresh.
++  // A first listing without a manifest still supports legacy vaults.
++  if (hasSg() && (CRM.boardLayout(V) || listing.some(f => f.path === 'manifest.json')) &&
++      (!model.manifest || typeof model.manifest !== 'object' || Array.isArray(model.manifest))) {
++    throw new Error('Could not load the vault manifest');
++  }
+   if (hasSg() && !issues) {
+     issues = model.tasks.filter(t => CRM.checkTask(model, t).length).length;
+     if (issues) model = withoutTasks();
