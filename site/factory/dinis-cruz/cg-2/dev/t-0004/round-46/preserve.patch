@@ -1,0 +1,31 @@
+--- a/crm/model/crm.mjs
++++ b/crm/model/crm.mjs
+@@ -2107,4 +2107,7 @@
+ // passed keep their old values.
+ export function taskFile(v, { id, title, stage = 'asked', owner, about = null, waiting_on = '', next_step = '', next_step_due = '', at, was = '', by = '', by_id = '', initiative, owner_id, scheduled_for, tagged, refs, done_when }) {
++  // Do not copy extension data across ambiguous IDs or into a retained file.
++  if ((v.tasks || []).filter(t => t.id === id).length > 1 || v.gone?.task?.some(t => t.id === id))
++    throw new Error('Task ID duplicated or retained for Restore');
+   at = ISO.test(at || '') ? isoSeconds(at) : at;
+   const old = (v.tasks || []).find((t) => t.id === id) || null;
+@@ -2119,4 +2122,8 @@
+   const moved = !old || old.stage !== stage || old.owner !== owner;
+   const history = [...(old?.history || []), ...(moved ? [{ stage, owner, at, by: by || owner, ...(by_id ? { by_id } : {}) }] : [])];
++  // Preserve extension data from the stored task only. Omission from the
++  // canonical output can mean an intentional clear for these optional fields.
++  const optional = new Set(['owner_id', 'about', 'initiative', 'waiting_on', 'next_step',
++    'next_step_due', 'scheduled_for', 'tagged', 'refs', 'done_when', 'was', 'deleted']);
+   const t = { schema: 'crm.task/1', id, title: String(title ?? old?.title ?? '').trim(), stage, owner, ...(oid ? { owner_id: oid } : {}), ...(about ? { about } : {}), ...(ini ? { initiative: ini } : {}),
+     ...(stage === 'waiting' && String(waiting_on).trim() ? { waiting_on: String(waiting_on).trim() } : {}),
+@@ -2124,7 +2131,9 @@
+     ...(when ? { scheduled_for: when } : {}), ...(tg?.length ? { tagged: [...new Set(tg)] } : {}), ...(rf?.length ? { refs: [...new Set(rf)] } : {}),
+     ...(dw != null ? { done_when: dw } : {}), created_at: old?.created_at || at, updated_at: at, ...(was || old?.was ? { was: was || old.was } : {}), history };
+-  const errors = checkTask(v, t);
++  const extra = Object.entries(old || {}).filter(([key]) => !Object.hasOwn(t, key) && !optional.has(key));
++  const record = extra.length ? { ...t, ...Object.fromEntries(extra) } : t;
++  const errors = checkTask(v, record);
+   if (errors.length) throw new Error(errors.join('; '));
+-  return [{ path: taskPath(v, id), record: t, text: JSON.stringify(t, null, 2) + '\n' }];
++  return [{ path: taskPath(v, id), record, text: JSON.stringify(record, null, 2) + '\n' }];
+ }
+ // The task board: open tasks first, in stage order, overdue first within a stage.
