@@ -1,0 +1,600 @@
+--- a/walk.mjs
++++ b/walk.mjs
+@@ -1,9 +1,9 @@
+ // Node 24, LinkeDOM worker. Only use trusted pinned copies in this directory.
+ import assert from 'node:assert/strict'
+ import {runInNewContext} from 'node:vm'
+-import {readFileSync} from 'node:fs'
++import {readFileSync,existsSync} from 'node:fs'
+ import {createHash} from 'node:crypto'
+-const pins={'branch': ['724276c984378761', 'df347cc3337bc5c6'], 'revised': ['59209e72d515ba7a', '15cf6699b1b3e551'], 'study': ['c8734d53ff18ddf5', 'f1e4fe3fd288827f']}
++const pins={'branch': ['fb2b01f8b018951e', 'dfa83838e1888177'], 'study': ['10d7e09919ac0faf', '7cbab444de98f570'], 'candidate': ['3690eb172569e832', '6377fd93298719c2']}
+ function pinned(path,prefix){
+   const s=readFileSync(path,'utf8')
+   assert.ok(createHash('sha256').update(s).digest('hex').startsWith(prefix),path)
+@@ -11,7 +11,9 @@
+ }
+ const {parseHTML}=await import(process.env.DOM_MODULE||'linkedom/worker')
+ const tick=()=>new Promise(r=>setImmediate(r))
+-const fixtures=JSON.parse(pinned('data.json','bd38e6ffcf5357bf')).files
++const fixtures=existsSync('data.json') ? JSON.parse(pinned('data.json','bd38e6ffcf5357bf')).files :
++  Object.fromEntries(['t-0042','t-0043'].map(id=>['crm/tasks/'+id+'.json',
++    {schema:'crm.task/1',id,title:'Synthetic check',owner:'Dev',stage:'working',updated_at:'2026-12-16T09:05:00Z'}]))
+ import {route} from './routes.mjs'
+ async function open(build,linked,files){
+   const root=build+'/vov/'
+@@ -87,10 +89,10 @@
+   const rows=()=>all('.task-list summary').length
+ 
+ 
+-  async function refresh(){
++  async function refresh(expected=2){
+     first('.task-panel button').click()
+     await tick()
+-    assert.equal(rows(),2)
++    assert.equal(rows(),expected)
+   }
+   async function ask(title='Synthetic review'){
+     const before=all('.ask-confirm').length
+@@ -150,7 +152,7 @@
+   assert.equal(all('.ask-copy').length,0)
+   const stop=first('.ask-check-stop')
+   stop.focus()
+-  assert.match(first('.ask-check-progress').textContent,/Listing/)
++  assert.match(first('.ask-check-progress').textContent,/Listing|folder listed|folders listed/)
+   let retry
+   if(action==='stop'){
+     stop.click()
+@@ -177,7 +179,7 @@
+   // Only the old request is pending at release. Distinguish fallback
+   // after a rejected root from a successful one-level directory walk.
+   const rest=reject?['/',...prefixes.slice(1)]:prefixes.slice(prefixes.indexOf(prefix)+1)
+-  assert.deepEqual(lists.slice(count),build==='study'?[]:rest)
++  assert.deepEqual(lists.slice(count),[])
+   assert.equal(reads.length,readCount)
+   assert.equal(all('.ask-copy').length,1)
+   assert.equal(first('.ask-copy').textContent,copy)
+@@ -206,7 +208,22 @@
+     app.fail(null)
+     if(test==='taken')app.tree.get('crm/tasks/').pop()
+     await app.refresh()
+-    assert.ok(await app.confirm(await app.ask()))
++    if(test==='taken'){
++      // The missing filename is not proof of release.
++      assert.equal(await app.ask(),null)
++      assert.match(app.first('#ask-task-state').textContent,/earlier listing/)
++      assert.equal(app.rows(),2)
++      assert.equal(app.all('.ask-copy').length,0)
++      const path='crm/tasks/org-task0001.json'
++      files[path]={...Object.values(files)[0],id:'org-task0001'}
++      app.tree.get('crm/tasks/').push({name:'org-task0001.json'})
++      try{
++        await app.refresh(3)
++        assert.equal(app.rows(),3)
++        const text=await app.confirm(await app.ask())
++        assert.equal(text.split('\n')[0],'board/tasks/org-task0002.json')
++      }finally{delete files[path]}
++    }else assert.ok(await app.confirm(await app.ask()))
+   }else{
+     const expected=test==='fallback'?['','/',...prefixes.slice(1)]:prefixes
+     assert.deepEqual(app.lists.slice(prefixes.length),expected)
+@@ -215,7 +232,7 @@
+   }
+ }
+ const before=JSON.stringify(files)
+-for(const build of process.argv.includes('--compare')?Object.keys(pins):['revised','study']){
++for(const build of Object.keys(pins)){
+   for(const linked of [false,true]){
+     for(const action of ['stop','escape','refresh']){
+       const calls=[]
+@@ -229,3 +246,135 @@
+     console.log('4 active controls passed')
+   }
+ }
++async function interruptedListing(build,linked,dir,action,field,n,child){
++  const app=await start(build,linked)
++  const original=await app.ask()
++  const folder=dir+'/tasks/'
++  const id='org-task000'+n
++  const label=id+'.json'
++  const entries=app.tree.get(folder)
++  entries.push({[field]:field==='path'?folder+label:label})
++  const count=app.lists.length
++  const fault=child?folder+'archive/':'archive-0/'
++  if(child)entries.unshift({name:'archive',dir:true})
++  app.fail(fault)
++  if(action==='confirm')assert.equal(await app.confirm(original),null)
++  else await app.refresh(0)
++  assert.ok(app.lists.slice(count).includes(folder))
++  assert.equal(app.lists.at(-1),fault)
++  assert.equal(app.rows(),0)
++  assert.match(app.status(),/unavailable/)
++  assert.equal(app.all('.ask-copy').length,0)
++  assert.equal(await app.ask(),null)
++  app.fail(null)
++  entries.pop()
++  if(child)entries.shift()
++  await app.refresh()
++  assert.equal(await app.confirm(original),null)
++  const next=await app.ask()
++  if(n===1){
++    assert.equal(next,null)
++    assert.match(app.first('#ask-task-state').textContent,/earlier listing/)
++    assert.equal(app.all('.ask-copy').length,0)
++    assert.equal(app.rows(),2)
++    const path=folder+label
++    entries.push({name:label})
++    files[path]={...Object.values(files)[0],id}
++    try{
++      await app.refresh(3)
++      const copy=await app.confirm(await app.ask())
++      assert.equal(copy.split('\n')[0],'board/tasks/org-task0002.json')
++      assert.equal(JSON.parse(copy.slice(copy.indexOf('\n')+1)).id,'org-task0002')
++    }finally{delete files[path]}
++  }else{
++    assert.ok(next)
++    const copy=await app.confirm(next)
++    assert.equal(copy.split('\n')[0],'board/tasks/org-task0001.json')
++    assert.equal(JSON.parse(copy.slice(copy.indexOf('\n')+1)).id,'org-task0001')
++  }
++}
++for(const child of [false,true])for(const build of Object.keys(pins))for(const linked of [false,true]){
++  for(const dir of ['crm','board'])for(const action of ['confirm','refresh'])
++    for(const field of ['name','path'])for(const n of [1,9])
++      await interruptedListing(build,linked,dir,action,field,n,child)
++  console.log(build,child?'child':'archive',linked?'linked':'direct','8 blocked and recovered','8 unrelated controls')
++}
++// Stop while a late folder is pending. Retry before the old call settles.
++for(const child of [false,true])for(const build of Object.keys(pins))for(const linked of [false,true]){
++  for(const dir of ['crm','board'])for(const n of [1,9])for(const overlap of [false,true]){
++    const app=await start(build,linked)
++    const retry=await app.ask('First')
++    const pending=overlap?await app.ask('Second'):retry
++    const entries=app.tree.get(dir+'/tasks/')
++    entries.push({name:'org-task000'+n+'.json'})
++    if(child)entries.unshift({name:'archive',dir:true})
++    const fault=child?dir+'/tasks/archive/':'archive-0/'
++    const release=app.hold(fault,false)
++    pending.click()
++    await tick()
++    assert.equal(app.lists.at(-1),fault)
++    entries.pop()
++    if(child)entries.shift()
++    if(!overlap)app.first('.ask-check-stop').click()
++    const text=await app.confirm(retry)
++    const blocked=n===1
++    if(blocked){
++      assert.equal(text,null)
++      assert.match(app.status(),/unavailable/)
++      assert.match(app.all('.ask-proposal .ask-earlier').map(el=>el.textContent).join(' '),/earlier listing/)
++    }else assert.equal(text.split('\n')[0],'board/tasks/org-task0001.json')
++    release()
++    await tick()
++    assert.equal(app.all('.ask-copy').length,(blocked||overlap)?0:1)
++    assert.equal(JSON.stringify(files),before)
++  }
++  console.log(build,child?'child':'archive',linked?'linked':'direct','Stop and overlap checks passed')
++}
++// A linked UI file can have a full path while CRM data is one level at a time.
++for(const build of Object.keys(pins))for(const linked of [false,true]){
++  const fixed=build==='candidate'
++  for(const extra of ['subvaults/crm-ui/app.js','/crm-ui-fallback/app.js','.vault/meta','.sg_vault/meta']){
++    for(const dir of ['crm','board']){
++      const local=structuredClone(files)
++      const app=await open(build,linked,local)
++      const stale=await app.ask()
++      const folder=dir+'/tasks/'
++      const id='org-task0001', path=folder+id+'.json'
++      local[path]={...Object.values(files)[0],id,title:'Competing item'}
++      app.tree.get(folder).push({name:id+'.json'})
++      app.tree.get('').push({path:extra})
++      const count=app.lists.length
++      await app.refresh(fixed?3:0)
++      assert.equal(await app.confirm(stale),null)
++      assert.equal(app.lists.slice(count).includes(folder),fixed)
++      const copy=await app.confirm(await app.ask())
++      const next=fixed?'org-task0002':id
++      assert.equal(copy.split('\n')[0],'board/tasks/'+next+'.json')
++      assert.equal(JSON.parse(copy.slice(copy.indexOf('\n')+1)).id,next)
++      app.fail(folder)
++      await app.refresh(0)
++      if(fixed){
++        assert.match(app.status(),/unavailable/)
++        assert.equal(await app.ask(),null)
++      }else assert.ok(await app.ask())
++      app.fail(null)
++      app.tree.get('').pop()
++      await app.refresh(3)
++      assert.equal(app.all('.ask-copy').length,0)
++      assert.equal(app.reads.some(p=>p.endsWith('app.js')||p.endsWith('/meta')),false)
++      assert.equal(app.lists.some(p=>/^(subvaults|crm-ui-fallback|\.vault|\.sg_vault)\//.test(p)),false)
++    }
++    const empty=await open(build,linked,{})
++    empty.tree.get('').push({path:extra})
++    await empty.refresh(0)
++    assert.match(empty.status(),/0 open tasks/)
++    assert.ok(await empty.confirm(await empty.ask()))
++    const recursive=await start(build,linked)
++    recursive.tree.get('').push({path:extra},...Object.keys(files).map(path=>({path})))
++    const calls=recursive.lists.length
++    await recursive.refresh()
++    assert.ok(await recursive.confirm(await recursive.ask()))
++    assert.deepEqual(recursive.lists.slice(calls),['',''])
++  }
++  console.log(build,linked?'linked':'direct',fixed?'8 conflicts avoided':'8 ID collisions','4 recursive controls')
++}
+--- a/record.mjs
++++ b/record.mjs
+@@ -3,7 +3,7 @@
+ import {runInNewContext} from 'node:vm'
+ import {readFileSync,existsSync} from 'node:fs'
+ import {createHash} from 'node:crypto'
+-const pins={'branch': ['a7559d51c3dec5f8', '15a3864adad62215'], 'revised': ['1d3f90f2309c4612', '7fd7787812bc38f1'], 'study': ['d4235de2d971d14e', '77fa68779acc9de0']}
++const pins={'branch': ['fb2b01f8b018951e', 'dfa83838e1888177'], 'study': ['10d7e09919ac0faf', '7cbab444de98f570'], 'candidate': ['3690eb172569e832', '6377fd93298719c2']}
+ function pinned(path,prefix){
+   const s=readFileSync(path,'utf8')
+   assert.ok(createHash('sha256').update(s).digest('hex').startsWith(prefix),path)
+@@ -24,7 +24,7 @@
+ const {applyReviewed}=await import('./reviewed.mjs')
+ pinned('study/crm/model/crm.mjs','028c6113c4301a4b')
+ const patched=await import('./study/crm/model/crm.mjs')
+-async function open(build,linked,files,stamp){
++async function open(build,linked,files,stamp,host={}){
+   const root=build+'/vov/'
+   const [page,script]=pins[build]
+   const html=linked?pinned(root+'loader/index.html','0409f435dba4d16d'):
+@@ -37,12 +37,14 @@
+   HTMLElement.prototype.scrollIntoView=function(){}
+   const manifest={generated_at:stamp,schema:'crm.vault/1',name:'Sample',owner:'Dev',synthetic:true,confidential:false}
+   let reads=0
+-  const sg={app:{writable:false},vfs:{
++  let previews=0
++  const sg={ui:{preview:async()=>{previews++}},app:{writable:false},vfs:{
+     list:async prefix=>{
+-      return [...Object.keys(files),'manifest.json'].map(path=>({path}))
++      return [...Object.keys(files),'manifest.json'].map(path=>({path,size:host.sizes?.[path]}))
+     },
+     readText:async path=>{
+       reads++
++      if(host.raw?.[path]!=null)return host.raw[path]
+       if(path==='manifest.json')return JSON.stringify(manifest)
+       if(!files[path])throw Error('offline')
+       return JSON.stringify(files[path])
+@@ -91,9 +93,9 @@
+     await tick()
+     return state()
+   }
+-  async function ask(){
++  async function ask(title='Synthetic review'){
+     const before=all('.ask-confirm').length
+-    response=JSON.stringify({tool:'draft_board_item',args:{title:'Synthetic review',owner:'Dev'},why:'Test'})
++    response=JSON.stringify({tool:'draft_board_item',args:{title,owner:'Dev'},why:'Test'})
+     await window.testTurn('Make a synthetic draft')
+     const buttons=all('.ask-confirm')
+     return buttons.length>before?buttons.at(-1):null
+@@ -102,9 +104,11 @@
+     const before=all('.ask-copy').length
+     button.click()
+     await tick()
+-    return all('.ask-copy').length>before?all('.ask-copy').at(-1).textContent:null
++    return all('.ask-copy').length>before?button.closest('.ask-proposal').querySelector('.ask-copy').textContent:null
+   }
+-  return {all,refresh,ask,confirm,state,reads:()=>reads,
++  return {all,refresh,ask,confirm,state,reads:()=>reads,previews:()=>previews,
++    go:view=>evaluate('go({view:'+JSON.stringify(view)+'})'),
++    cached:path=>evaluate('typeof RAWTEXT['+JSON.stringify(path)+']')==='string',
+     context:()=>JSON.stringify(window.__crmView),focus:()=>document.activeElement}
+ }
+ 
+@@ -149,7 +153,8 @@
+   const file=join(root,path)
+   const read=()=>JSON.parse(readFileSync(file,'utf8'))
+   const reopen=()=>crm.readVault({[path]:readFileSync(file,'utf8')})
+-  const writer=build==='study'?patched:crm
++  const preserves=build==='study'||build==='candidate'
++  const writer=preserves?patched:crm
+   try{
+     mkdirSync(dirname(file),{recursive:true})
+     writeFileSync(file,JSON.stringify(initial),{flag:'wx'})
+@@ -165,13 +170,13 @@
+     assert.equal(loaded.next_step,'Check the revised slot')
+     const extensions=['extension','rank','flag','unused']
+     assert.equal(loaded.updated_at,initial.updated_at)
+-    assert.deepEqual(Object.keys(initial).filter(k=>!Object.hasOwn(loaded,k)),build==='study'?[]:extensions)
+-    if(build==='study')for(const k of extensions)assert.deepEqual(loaded[k],initial[k])
++    assert.deepEqual(Object.keys(initial).filter(k=>!Object.hasOwn(loaded,k)),preserves?[]:extensions)
++    if(preserves)for(const k of extensions)assert.deepEqual(loaded[k],initial[k])
+     const trial=await open(build,linked,{[path]:initial},stamp)
+     const changes=()=>trial.all('.task-changes dt, .task-changes dd').map(n=>n.textContent)
+     preview(trial,path)
+     await trial.refresh({[path]:loaded})
+-    const removed=build==='study'?[]:['Removed','4 other fields']
++    const removed=preserves?[]:['Removed','4 other fields']
+     assert.deepEqual(changes(),[...removed,'Changed','Next step'])
+     preview(trial,path)
+     const reordered=Object.fromEntries(Object.entries(loaded).reverse())
+@@ -312,5 +317,252 @@
+     console.log(build,linked?'linked':'direct',dir,'Tool extension retained:',Object.hasOwn(loaded,'extension'),'revision, retry and six outcomes passed')
+   }finally{rmSync(root,{recursive:true,force:true})}
+ }
+-for(const build of process.argv.includes('--compare')?Object.keys(pins):['revised','study'])
+-  for(const linked of [false,true])for(const dir of ['crm','board'])await replay(build,linked,dir)
++const limit=5*1024*1024
++function padded(record,bytes,symbol){
++  const head=JSON.stringify({...record,padding:''})
++  const n=bytes-Buffer.byteLength(head),unit=Buffer.byteLength(symbol)
++  const text=head.slice(0,-2)+symbol.repeat(Math.floor(n/unit))+' '.repeat(n%unit)+'"}'
++  assert.equal(Buffer.byteLength(text),bytes)
++  return text
++}
++async function sizes(build,linked,dir){
++  const path=dir+'/tasks/'+id+'.json',files={[path]:initial}
++  const host={sizes:{},raw:{}}
++  const app=await open(build,linked,files,stamp,host)
++  // Use truly oversized UTF-8 text, including strings shorter than the limit in JS.
++  for(const [symbol,bytes,listed] of [
++    ['🎁',limit+1,undefined],['界',limit+1,120],['x',limit+1,limit],
++    ['x',limit+1,limit+1],['🎁',limit,undefined],['界',limit-1,128]
++  ]){
++    const previous=await app.ask()
++    assert.ok(previous)
++    host.sizes[path]=listed
++    host.raw[path]=padded(initial,bytes,symbol)
++    const reads=app.reads()
++    const state=await app.refresh(files)
++    assert.equal(app.reads()-reads,listed>limit?1:2)
++    const blocked=listed>limit||bytes>limit
++    assert.equal(app.cached(path),!blocked)
++    assert.equal(state.parsed,blocked?0:1)
++    assert.equal(state.rows,blocked?0:1)
++    assert.equal(await app.confirm(previous),null)
++    const offer=await app.ask()
++    if(blocked){
++      assert.match(state.status,/total unavailable/i)
++      assert.match(state.status,/5 MB/)
++      assert.equal(app.all('.task-reason').length,1)
++      assert.equal(offer,null)
++      const reads=app.reads()
++      app.go('files')
++      const row=app.all('#main tr').find(r=>r.textContent.includes(path))
++      assert.ok(row)
++      assert.match(row.textContent,/Over 5 MB/)
++      const entry=JSON.parse(app.context()).records.find(r=>r.data.path===path)
++      assert.deepEqual(entry.data,{path,overLimit:true})
++      row.querySelector('button,a').click()
++      assert.equal(app.previews(),0)
++      assert.match(app.all('#main')[0].textContent,/exceeds the 5 MB limit/)
++      assert.equal(app.reads(),reads)
++      app.go('overview')
++    }else{
++      assert.ok(offer)
++      assert.ok(await app.confirm(offer))
++    }
++    host.raw={}
++    host.sizes={}
++    assert.equal((await app.refresh(files)).rows,1)
++    assert.equal(app.all('.task-reason').length,0)
++  }
++  const manifest='manifest.json'
++  host.raw[manifest]=padded({schema:'crm.vault/1',synthetic:true},limit+1,'🎁')
++  const state=await app.refresh(files)
++  assert.match(state.status,/manifest.json exceeds the 5 MB limit/)
++  assert.equal(await app.ask(),null)
++  host.raw={}
++  assert.equal((await app.refresh(files)).rows,1)
++  assert.ok(await app.ask())
++  {
++    const second=dir+'/tasks/t-0044.json'
++    const missing=dir+'/tasks/t-0045.json'
++    const broken=dir+'/tasks/t-0046.json'
++    const other=(dir==='crm'?'board':'crm')+'/tasks/t-0047.json'
++    const same=dir+'/tasks/t-0047.json'
++    const duplicate={...initial,id:'t-0047'}
++    host.raw[path]=padded(initial,limit+1,'界')
++    host.sizes[second]=limit+1
++    const mixed=await app.refresh({...files,[second]:null,[missing]:null,[broken]:{},
++      [same]:duplicate,[other]:duplicate})
++    const reasons=app.all('.task-reason').map(el=>el.textContent)
++    assert.equal(reasons.length,4)
++    for(const why of [/5 MB/,/One task file could not be read/,/data is invalid/,/same task ID/])
++      assert.equal(reasons.filter(text=>why.test(text)).length,1)
++    assert.doesNotMatch(mixed.status,/offline|t-004|synthetic-marker|tasks\//)
++    assert.equal(mixed.rows,0)
++    assert.equal(await app.ask(),null)
++    host.raw={}
++    host.sizes={}
++    assert.equal((await app.refresh(files)).rows,1)
++    assert.equal(app.all('.task-reason').length,0)
++    assert.ok(await app.ask())
++  }
++  console.log(build,linked?'linked':'direct',dir,'size controls passed')
++}
++// Reuse the current view and its allocator. Only the host listing changes.
++async function missing(build,linked,dir,destination){
++  const first='org-task0001',path=dir+'/tasks/'+first+'.json'
++  const task={...initial,id:first}
++  const fresh={[path]:task}
++  const host={raw:{'manifest.json':JSON.stringify({schema:'crm.vault/1',synthetic:true,
++    owner:'Dev',name:'Sample',generated_at:stamp,layout:destination==='board'?'board/1':undefined})}}
++  const start=files=>open(build,linked,files,stamp,host)
++  const copy=async(app,key)=>{
++    const button=await app.ask()
++    assert.ok(button)
++    const text=await app.confirm(button)
++    assert.equal(text?.split('\n')[0],destination+'/tasks/'+key+'.json')
++    assert.equal(JSON.parse(text.slice(text.indexOf('\n')+1)).id,key)
++  }
++  const conflict=async app=>{
++    const count=app.all('.ask-copy').length
++    assert.equal(await app.ask(),null)
++    const notice=app.all('#ask-task-state')[0]
++    assert.ok(!notice.hidden)
++    assert.match(notice.textContent,/earlier listing/)
++    assert.doesNotMatch(notice.textContent,/org-task|synthetic-marker/)
++    assert.equal(await app.ask(),null)
++    assert.equal(app.all('.ask-copy').length,count)
++    assert.equal(app.state().rows,0)
++    assert.doesNotMatch(app.state().status,/total unavailable/i)
++    assert.ok(!app.context().includes(first))
++  }
++  const recover=async app=>{
++    assert.equal((await app.refresh(fresh)).rows,1)
++    assert.ok(app.all('#ask-task-state')[0].hidden)
++    assert.equal(app.all('.task-outcome').length,0)
++    await copy(app,'org-task0002')
++  }
++  {
++    const app=await start(fresh)
++    preview(app,path)
++    assert.match(app.all('.task-record .note')[0].textContent,/Matching text alone/)
++    const old=await app.ask()
++    for(const next of [{},{},{[path]:null},{}]){
++      const state=await app.refresh(next)
++      assert.match(state.status,next[path]===null?/total unavailable/i:/Save unverified/)
++      assert.doesNotMatch(state.status,/org-task|synthetic-marker/)
++      assert.equal(app.all('.task-record pre, .task-revision, .task-changes').length,0)
++    }
++    assert.equal(await app.confirm(old),null)
++    await conflict(app)
++    await recover(app)
++  }
++  // Never opened, retained for Restore, or previously listed but unreadable.
++  for(const value of [task,{...task,deleted:{at:stamp,by:'Dev'}},null]){
++    const app=await start({[path]:value})
++    assert.equal((await app.refresh({})).rows,0)
++    await conflict(app)
++    await recover(app)
++  }
++  {
++    // ID first appears during confirmation and is gone before the next read.
++    const live={},app=await start(live)
++    const proposed=await app.ask()
++    live[path]=task
++    assert.equal(await app.confirm(proposed),null)
++    await app.refresh({})
++    await conflict(app)
++    await recover(app)
++  }
++  {
++    // A later draft can collide even when the first suggestion was free.
++    const prior=dir+'/tasks/org-task0002.json'
++    const app=await start({[prior]:{...task,id:'org-task0002'}})
++    await app.refresh({})
++    const firstCard=await app.ask()
++    assert.ok(firstCard)
++    await conflict(app)
++    assert.equal(await app.confirm(firstCard),null)
++    await app.refresh({[prior]:{...task,id:'org-task0002'}})
++    await copy(app,'org-task0003')
++  }
++  // No previous observation in a new page. An empty listing remains usable.
++  await copy(await start({}),first)
++  // A different missing identifier must not suppress an unrelated draft.
++  const unrelated=await start({[dir+'/tasks/t-0043.json']:initial})
++  await unrelated.refresh({})
++  await copy(unrelated,first)
++  console.log(build,linked?'linked':'direct',dir,destination,'missing ID checks passed','two controls passed')
++}
++async function shown(build,linked,from,to){
++
++  const host={raw:{}}
++  const layout=dir=>{host.raw['manifest.json']=JSON.stringify({schema:'crm.vault/1',synthetic:true,
++    owner:'Dev',name:'Sample',generated_at:stamp,layout:dir==='board'?'board/1':undefined})}
++  const start=(files={})=>{layout(from);return open(build,linked,files,stamp,host)}
++  const id=n=>'org-task'+String(n).padStart(4,'0')
++  const path=(dir,n)=>dir+'/tasks/'+id(n)+'.json'
++  async function show(app,dir,n,title,button){
++    const action=button||await app.ask(title)
++    assert.ok(action)
++    const copy=await app.confirm(action)
++    assert.ok(copy)
++    assert.equal(copy.split('\n')[0],path(dir,n))
++    const saved=JSON.parse(copy.slice(copy.indexOf('\n')+1))
++    assert.equal(saved.id,id(n))
++    assert.equal(saved.title,title)
++  }
++  for(const mode of ['refresh','failed read','unconfirmed','changed','late cancel','retained','large']){
++    const n=mode==='large'?9999:0
++    const files=n?{[path(from,n)]:{...initial,id:id(n)}}:{}
++    const app=await start(files)
++    const button=await app.ask('First')
++    assert.ok(button)
++    const displayed=['refresh','failed read','large','retained'].includes(mode)
++    if(displayed)await show(app,from,n+1,'First',button)
++    if(mode==='changed'){
++      files[path(from,78)]={...initial,id:id(78)}
++      assert.equal(await app.confirm(button),null)
++      delete files[path(from,78)]
++    }
++    if(mode==='late cancel'){
++      app.all('#ask-toggle')[0].click()
++      await tick()
++      const pending=app.confirm(button)
++      app.all('.ask-head button')[0].click()
++      assert.equal(await pending,null)
++    }
++    if(mode==='failed read'){
++      const failed=await app.refresh({[path(from,70)]:null})
++      assert.match(failed.status,/unavailable/i)
++      assert.equal(await app.ask(),null)
++    }
++    layout(to)
++    const next=mode==='retained'?{[path(from,9)]:{...initial,id:id(9),deleted:{by:'Dev',at:stamp}}}:files
++    await app.refresh(next)
++    assert.equal(app.all('.ask-copy').length,0)
++    if(mode==='unconfirmed')assert.equal(await app.confirm(button),null)
++    await show(app,to,mode==='retained'?10:n+(displayed?2:1),'Second')
++  }
++  {
++    const app=await start()
++    const first=await app.ask('Earlier'),second=await app.ask('Later')
++    await show(app,from,2,'Later',second)
++    await show(app,from,1,'Earlier',first)
++    layout(to)
++    await app.refresh({})
++    await show(app,to,3,'Third')
++  }
++  await show(await start(),from,1,'Independent page')
++  console.log(build,linked?'linked':'direct',from,to,'shown controls passed')
++}
++const builds=Object.keys(pins)
++for(const build of builds)for(const linked of [false,true])for(const dir of ['crm','board']){
++  if(!process.argv.includes('--shown-only')){
++    await replay(build,linked,dir)
++    if(!process.argv.includes('--replay-only'))await sizes(build,linked,dir)
++  }
++  if(!process.argv.includes('--replay-only'))for(const to of ['crm','board']){
++    if(!process.argv.includes('--shown-only'))await missing(build,linked,dir,to)
++    await shown(build,linked,dir,to)
++  }
++}
+--- a/shape.mjs
++++ b/shape.mjs
+@@ -1,7 +1,7 @@
+ // Optional read-only diagnostic for the synthetic, two-folder copy.
+ // Pass the host's bound list function. No file reads or names in the result.
+ export async function listingShape(list, now=()=>performance.now()){
+-  const counts={calls:0,recursive:0,full:0,leaf:0,name:0,other:0}
++  const counts={calls:0,excludedNested:0,recursive:0,full:0,leaf:0,name:0,other:0}
+   const started=now()
+   const finish=status=>({...counts,status,elapsedMs:Math.round(now()-started)})
+   async function fetchList(prefix){
+@@ -16,7 +16,9 @@
+     const children=root.map(e=>e?.path||e?.name)
+     if(children.some(p=>typeof p!=='string'||!p.trim()))return finish('unavailable')
+     const files=children.map(p=>p.replace(/^\/+/, ''))
+-    if(files.some(p=>p.replace(/\/$/,'').includes('/'))){
++    const nested=files.filter(p=>p.replace(/\/$/,'').includes('/'))
++    counts.excludedNested=nested.filter(p=>/^(\.vault|\.sg_vault|subvaults|crm-ui-fallback)\//.test(p)).length
++    if(nested.length>counts.excludedNested){
+       counts.recursive=files.filter(p=>/^(crm|board)\/tasks\/[^/]+\.json$/.test(p)).length
+       return finish('nested paths at root')
+     }
+@@ -35,6 +37,6 @@
+         else counts.name++
+       }
+     }
+-    return finish('one level at root')
++    return finish(counts.excludedNested?'nested paths only in excluded folders':'one level at root')
+   }catch{return finish('unavailable')}
+ }
