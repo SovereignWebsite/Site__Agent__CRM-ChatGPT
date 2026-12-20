@@ -1,0 +1,82 @@
+--- a/crm/llm/tools.mjs
++++ b/crm/llm/tools.mjs
+@@ -264,14 +264,15 @@
+ // the model's own taskFile (so it is checked exactly as a person's would be) and says it in words. Nothing is written here.
+ // The model accepts plain IDs up to 64 characters, including "org-task".
+ const TASK_ID = /^org-task(\d{4,56})$/;
++export function taskIdNumber(id) {
++  const digits = TASK_ID.exec(id)?.[1];
++  return digits ? BigInt(digits) : 0n;
++}
+ export function nextTaskId(v, lastSuggested = '') {
+-  // Restore needs its original path. Include retained records and filename IDs
+-  // from both layouts, even if the record's own ID differs from its filename.
++  // Include retained tasks and filename IDs from both layouts.
+   let highest = 0n;
+   const include = id => {
+-    const digits = TASK_ID.exec(id)?.[1];
+-    if (!digits) return;
+-    const number = BigInt(digits);
++    const number = taskIdNumber(id);
+     if (number > highest) highest = number;
+   };
+   include(lastSuggested);
+@@ -327,14 +328,14 @@
+ 
+ // v: the open vault. crm: the CRM model (taskFile). owner: the default owner's display name. by: e.g. "Owner A via
+ // cl-1.crm.llm browser agent". now: () => ms.
+-export function makeTaskTools({ v, crm, owner = '', by = '', hide = (x) => String(x ?? ''), now = () => Date.now() }) {
++export function makeTaskTools({ v, crm, lastShown = '', owner = '', by = '', hide = (x) => String(x ?? ''), now = () => Date.now() }) {
+   if (!v || typeof crm?.taskFile !== 'function') return [];
+   return [{ name: 'draft_board_item', kind: 'act', about: 'propose a new item for the team\'s board; the person sees it in words and confirms or not; nothing is written by this',
+     args: { title: { type: 'string', required: true, about: 'what needs doing, in a short line' }, owner: { type: 'string', about: 'who does it, by name; empty for the person' }, about: { type: 'string', about: 'a company name or id, if it is about one' }, next_step: { type: 'string' }, next_step_due: { type: 'string', about: 'yyyy-mm-dd' }, why: { type: 'string', about: 'one short reason, at most 200 characters' } },
+     run: async (args) => {
+       // A key-shaped string never goes into a record, even one only shown to copy.
+       if (Object.values(args || {}).some((x) => typeof x === 'string' && hide(x) !== x)) return 'Not proposed: it holds something that looks like a key or a secret; leave that out.';
+-      const r = proposeTask(v, args, { crm, owner, by, now: now(), lastSuggested: lastTaskSuggestion.get(v) });
++      const r = proposeTask(v, args, { crm, owner, by, now: now(), lastSuggested: lastTaskSuggestion.get(v) || lastShown });
+       if (r.error) return `Not proposed: ${r.error}.`;
+       const proposal = { ...r.proposal, words: hide(r.proposal.words) };
+       lastTaskSuggestion.set(v, proposal.after.id);
+--- a/crm/llm/panel.mjs
++++ b/crm/llm/panel.mjs
+@@ -579,6 +579,7 @@
+             copy.setAttribute('aria-label', 'Task path and draft JSON · ' + label);
+           }
+           box.append(copy);
++          agent.taskCopyShown?.(p);
+           if (doc.activeElement === result) result.scrollIntoView?.({ block: 'center' });
+         }
+         else if (r?.copy) { result.textContent = 'Not written: this vault does not allow writes from the panel yet. Copy this and add it yourself:'; box.append(el('pre', { class: 'ask-context ask-copy' }, r.copy)); }
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -697,6 +697,9 @@
+ // filename IDs for this page, across both folders and including Restore.
+ // Do not mix them into the model, task count, Ask context or vault files.
+ const observedTaskIds = new Set();
++// A fresh model forgets earlier suggestions. Carry forward only the largest
++// numbered ID whose copy text was shown in this page, across both layouts.
++let lastShownTaskId = '';
+ function rememberTaskIds(listing) {
+   for (const file of listing) {
+     const id = /^(?:crm|board)\/tasks\/(org-task[0-9]{4,56})\.json$/.exec(file.path)?.[1];
+@@ -1394,7 +1397,7 @@
+           ];
+           if (signal) {
+             const by = `${owner || 'The person'} via cl-1.crm.llm browser agent`;
+-            for (const tool of AGENT_TOOLS.makeTaskTools({ v: V, crm: CRM, owner, by, hide, now: () => NOW })) {
++            for (const tool of AGENT_TOOLS.makeTaskTools({ v: V, crm: CRM, lastShown: lastShownTaskId, owner, by, hide, now: () => NOW })) {
+               tools.push({ ...tool, async run(...args) {
+                 const retry = 'Task data changed. Check the refreshed tasks and ask again.';
+                 if (signal.aborted) return retry;
+@@ -1424,6 +1427,10 @@
+           return { tools, person: owner };
+         },
+       }),
++      taskCopyShown(p) {
++        const id = p.after?.id;
++        if (AGENT_TOOLS.taskIdNumber(id) > AGENT_TOOLS.taskIdNumber(lastShownTaskId)) lastShownTaskId = id;
++      },
+       taskCopySignal: p => proposalSources.get(p),
+       taskCopyPreview,
+       checkTaskCopy: checkedTaskCopy,
