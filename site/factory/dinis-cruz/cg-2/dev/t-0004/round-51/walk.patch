@@ -1,0 +1,89 @@
+--- a/walk.mjs
++++ b/walk.mjs
+@@ -1,9 +1,9 @@
+ // Node 24, LinkeDOM worker. Only use trusted pinned copies in this directory.
+ import assert from 'node:assert/strict'
+ import {runInNewContext} from 'node:vm'
+-import {readFileSync} from 'node:fs'
++import {readFileSync,existsSync} from 'node:fs'
+ import {createHash} from 'node:crypto'
+-const pins={'branch': ['724276c984378761', 'df347cc3337bc5c6'], 'revised': ['59209e72d515ba7a', '15cf6699b1b3e551'], 'study': ['c8734d53ff18ddf5', 'f1e4fe3fd288827f']}
++const pins={'guarded':['2421975147e48e7a','8e66b5480d174a74'],'branch': ['8bc941e280b4815b', 'aa226db41ce66491'], 'revised': ['12f9434f975ccff5', '0ffb3839ec424cdb'], 'study': ['f0829fc981633dd2', '634a10456c313220']}
+ function pinned(path,prefix){
+   const s=readFileSync(path,'utf8')
+   assert.ok(createHash('sha256').update(s).digest('hex').startsWith(prefix),path)
+@@ -11,7 +11,9 @@
+ }
+ const {parseHTML}=await import(process.env.DOM_MODULE||'linkedom/worker')
+ const tick=()=>new Promise(r=>setImmediate(r))
+-const fixtures=JSON.parse(pinned('data.json','bd38e6ffcf5357bf')).files
++const fixtures=existsSync('data.json') ? JSON.parse(pinned('data.json','bd38e6ffcf5357bf')).files :
++  Object.fromEntries(['t-0042','t-0043'].map(id=>['crm/tasks/'+id+'.json',
++    {schema:'crm.task/1',id,title:'Synthetic check',owner:'Dev',stage:'working',updated_at:'2026-12-16T09:05:00Z'}]))
+ import {route} from './routes.mjs'
+ async function open(build,linked,files){
+   const root=build+'/vov/'
+@@ -87,10 +89,10 @@
+   const rows=()=>all('.task-list summary').length
+ 
+ 
+-  async function refresh(){
++  async function refresh(expected=2){
+     first('.task-panel button').click()
+     await tick()
+-    assert.equal(rows(),2)
++    assert.equal(rows(),expected)
+   }
+   async function ask(title='Synthetic review'){
+     const before=all('.ask-confirm').length
+@@ -150,7 +152,7 @@
+   assert.equal(all('.ask-copy').length,0)
+   const stop=first('.ask-check-stop')
+   stop.focus()
+-  assert.match(first('.ask-check-progress').textContent,/Listing/)
++  assert.match(first('.ask-check-progress').textContent,/Listing|folder listed|folders listed/)
+   let retry
+   if(action==='stop'){
+     stop.click()
+@@ -177,7 +179,7 @@
+   // Only the old request is pending at release. Distinguish fallback
+   // after a rejected root from a successful one-level directory walk.
+   const rest=reject?['/',...prefixes.slice(1)]:prefixes.slice(prefixes.indexOf(prefix)+1)
+-  assert.deepEqual(lists.slice(count),build==='study'?[]:rest)
++  assert.deepEqual(lists.slice(count),[])
+   assert.equal(reads.length,readCount)
+   assert.equal(all('.ask-copy').length,1)
+   assert.equal(first('.ask-copy').textContent,copy)
+@@ -206,7 +208,22 @@
+     app.fail(null)
+     if(test==='taken')app.tree.get('crm/tasks/').pop()
+     await app.refresh()
+-    assert.ok(await app.confirm(await app.ask()))
++    if(test==='taken' && build==='guarded'){
++      // The missing filename is not proof of release.
++      assert.equal(await app.ask(),null)
++      assert.match(app.first('#ask-task-state').textContent,/earlier listing/)
++      assert.equal(app.rows(),2)
++      assert.equal(app.all('.ask-copy').length,0)
++      const path='crm/tasks/org-task0001.json'
++      files[path]={...Object.values(files)[0],id:'org-task0001'}
++      app.tree.get('crm/tasks/').push({name:'org-task0001.json'})
++      try{
++        await app.refresh(3)
++        assert.equal(app.rows(),3)
++        const text=await app.confirm(await app.ask())
++        assert.equal(text.split('\n')[0],'board/tasks/org-task0002.json')
++      }finally{delete files[path]}
++    }else assert.ok(await app.confirm(await app.ask()))
+   }else{
+     const expected=test==='fallback'?['','/',...prefixes.slice(1)]:prefixes
+     assert.deepEqual(app.lists.slice(prefixes.length),expected)
+@@ -215,7 +232,7 @@
+   }
+ }
+ const before=JSON.stringify(files)
+-for(const build of process.argv.includes('--compare')?Object.keys(pins):['revised','study']){
++for(const build of process.argv.includes('--compare')?Object.keys(pins):['study','guarded']){
+   for(const linked of [false,true]){
+     for(const action of ['stop','escape','refresh']){
+       const calls=[]
