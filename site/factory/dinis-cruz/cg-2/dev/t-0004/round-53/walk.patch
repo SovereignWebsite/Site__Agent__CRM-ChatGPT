@@ -1,0 +1,102 @@
+--- a/walk.mjs
++++ b/walk.mjs
+@@ -3,7 +3,7 @@
+ import {runInNewContext} from 'node:vm'
+ import {readFileSync,existsSync} from 'node:fs'
+ import {createHash} from 'node:crypto'
+-const pins={'continued':['6d8350e29c560fc4','332cbe09124805f7'],'branch': ['7f3c1923d8b071d3', 'a40eda6a950f1c68'], 'revised': ['e2d84220dbe539a3', '44de4aa9cdd821f9'], 'study': ['008f74241286ea50', '226cc8d4cda6fa25']}
++const pins={'branch': ['d402e5a59f09a43a', 'b7b047372cc733f0'], 'study': ['67bc6f8fd8f88b41', 'a04b3d6df2c95b80'], 'candidate': ['36304a3df37997ea', '1abbb8cf0828b6be']}
+ function pinned(path,prefix){
+   const s=readFileSync(path,'utf8')
+   assert.ok(createHash('sha256').update(s).digest('hex').startsWith(prefix),path)
+@@ -232,7 +232,7 @@
+   }
+ }
+ const before=JSON.stringify(files)
+-for(const build of process.argv.includes('--compare')?Object.keys(pins):['study','continued']){
++for(const build of Object.keys(pins)){
+   for(const linked of [false,true]){
+     for(const action of ['stop','escape','refresh']){
+       const calls=[]
+@@ -246,3 +246,81 @@
+     console.log('4 active controls passed')
+   }
+ }
++async function interruptedListing(build,linked,dir,action,field,n){
++  const app=await start(build,linked)
++  const original=await app.ask()
++  const folder=dir+'/tasks/'
++  const id='org-task000'+n
++  const label=id+'.json'
++  const entries=app.tree.get(folder)
++  entries.push({[field]:field==='path'?folder+label:label})
++  const count=app.lists.length
++  app.fail('archive-0/')
++  if(action==='confirm')assert.equal(await app.confirm(original),null)
++  else await app.refresh(0)
++  assert.ok(app.lists.slice(count).includes(folder))
++  assert.equal(app.lists.at(-1),'archive-0/')
++  assert.equal(app.rows(),0)
++  assert.match(app.status(),/unavailable/)
++  assert.equal(app.all('.ask-copy').length,0)
++  assert.equal(await app.ask(),null)
++  app.fail(null)
++  entries.pop()
++  await app.refresh()
++  assert.equal(await app.confirm(original),null)
++  const next=await app.ask()
++  if(n===1 && build==='candidate'){
++    assert.equal(next,null)
++    assert.match(app.first('#ask-task-state').textContent,/earlier listing/)
++    assert.equal(app.all('.ask-copy').length,0)
++    assert.equal(app.rows(),2)
++    const path=folder+label
++    entries.push({name:label})
++    files[path]={...Object.values(files)[0],id}
++    try{
++      await app.refresh(3)
++      const copy=await app.confirm(await app.ask())
++      assert.equal(copy.split('\n')[0],'board/tasks/org-task0002.json')
++      assert.equal(JSON.parse(copy.slice(copy.indexOf('\n')+1)).id,'org-task0002')
++    }finally{delete files[path]}
++  }else{
++    assert.ok(next)
++    const copy=await app.confirm(next)
++    assert.equal(copy.split('\n')[0],'board/tasks/org-task0001.json')
++    assert.equal(JSON.parse(copy.slice(copy.indexOf('\n')+1)).id,'org-task0001')
++  }
++}
++for(const build of Object.keys(pins))for(const linked of [false,true]){
++  for(const dir of ['crm','board'])for(const action of ['confirm','refresh'])
++    for(const field of ['name','path'])for(const n of [1,9])
++      await interruptedListing(build,linked,dir,action,field,n)
++  console.log(build,linked?'linked':'direct',build==='candidate'?'8 blocked and recovered':'8 repeated IDs','8 unrelated controls')
++}
++// Stop while a late folder is pending. Retry before the old call settles.
++for(const build of Object.keys(pins))for(const linked of [false,true]){
++  for(const dir of ['crm','board'])for(const n of [1,9])for(const overlap of [false,true]){
++    const app=await start(build,linked)
++    const retry=await app.ask('First')
++    const pending=overlap?await app.ask('Second'):retry
++    const entries=app.tree.get(dir+'/tasks/')
++    entries.push({name:'org-task000'+n+'.json'})
++    const release=app.hold('archive-0/',false)
++    pending.click()
++    await tick()
++    assert.equal(app.lists.at(-1),'archive-0/')
++    entries.pop()
++    if(!overlap)app.first('.ask-check-stop').click()
++    const text=await app.confirm(retry)
++    const blocked=n===1&&build==='candidate'
++    if(blocked){
++      assert.equal(text,null)
++      assert.match(app.status(),/unavailable/)
++      assert.match(app.all('.ask-proposal .ask-earlier').map(el=>el.textContent).join(' '),/earlier listing/)
++    }else assert.equal(text.split('\n')[0],'board/tasks/org-task0001.json')
++    release()
++    await tick()
++    assert.equal(app.all('.ask-copy').length,(blocked||overlap)?0:1)
++    assert.equal(JSON.stringify(files),before)
++  }
++  console.log(build,linked?'linked':'direct','Stop and overlap checks passed')
++}
