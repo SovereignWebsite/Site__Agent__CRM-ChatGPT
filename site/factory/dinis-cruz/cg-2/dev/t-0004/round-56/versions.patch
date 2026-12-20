@@ -1,0 +1,71 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -186,6 +186,9 @@
+ const hasSg = () => typeof window.sg !== 'undefined' && window.sg && window.sg.vfs && typeof window.sg.vfs.list === 'function';
+ const isDir = (e) => e && (e.dir === true || /dir|folder|tree/i.test(String(e.type || '')) || String(e.path || e.name || '').endsWith('/'));
+ 
++// Keep optional host versions private, scoped to the exact listing.
++// Confirmations must not replace the baseline of another pending draft.
++const versionsByListing = new WeakMap();
+ // Adapted from Dev round 43. A stopped check must not start a fallback
+ // or another directory read. Only count completed, validated listings.
+ async function listAll(current = () => true, onFolder) {
+@@ -193,7 +196,7 @@
+   function ensureCurrent() {
+     if (!current()) throw new Error('Listing superseded');
+   }
+-  const out = [], seen = new Set();
++  const out = [], seen = new Set(), versions = new Map();
+   // Only an actual list can establish that a folder is empty. Reject
+   // incomplete listings before they enable a task count or a proposal.
+   // Adapted from Dev round 53. Resolve all returned filenames before
+@@ -220,8 +223,9 @@
+       }
+       const directory = isDir(e);
+       if (!directory) rememberTaskId(p);
+-      // Compare revision markers only within this listing. Never put them in the viewer.
++      // Ignore missing or blank revision markers.
+       const blob = typeof e.blob_id === 'string' && e.blob_id.trim() ? e.blob_id : null;
++      if (blob && !directory && (taskFile(p) || p === 'manifest.json')) versions.set(p, blob);
+       resolved.push({ p, directory, size: e.size ?? null, blob });
+     }
+     if (incomplete) throw new Error('Incomplete vault listing');
+@@ -307,8 +311,18 @@
+     if (expected.size) throw new TaskListingError();
+   }
+   ensureCurrent();
++  versionsByListing.set(out, versions);
+   return out;
+ }
++
++function versionWarning(previous, fresh) {
++  const after = versionsByListing.get(fresh);
++  for (const [path, before] of versionsByListing.get(previous) || []) {
++    if (!after?.has(path)) return 'A previously listed version could not be checked.';
++    if (after.get(path) !== before) return 'A task or the manifest changed version since the last load.';
++  }
++  return '';
++}
+ // Adapted from Dev round 42. Use the same eight workers for loading and checking. Stop scheduling on
+ // the first rejected check. The host may still settle in-flight reads.
+ async function visitFiles(paths, accept, current = () => true) {
+@@ -1273,13 +1287,17 @@
+ 
+   let reason, listingFailure;
+   try {
+-    const listed = (await listAll(current, onFolder)).filter(relevant);
++    const fresh = await listAll(current, onFolder);
++    const listed = fresh.filter(relevant);
+     if (!current()) return expired;
+     if (listed.some(f => destinations.includes(f.path))) {
+       reason = 'The suggested ID is now in use.';
+     } else if (listed.length !== paths.size || listed.some(f => !paths.has(f.path))) {
+       reason = 'The task list or its manifest changed.';
+-    } else if (!listed.some(f => f.size > 5 * 1024 * 1024)) {
++    } else {
++      reason = versionWarning(ALL, fresh);
++    }
++    if (!reason && !listed.some(f => f.size > 5 * 1024 * 1024)) {
+       let checked = 0;
+       progress?.(checked, paths.size);
+       await visitFiles([...paths], (path, text) => {

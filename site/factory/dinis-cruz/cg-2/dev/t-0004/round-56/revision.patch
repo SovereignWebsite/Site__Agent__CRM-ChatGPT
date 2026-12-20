@@ -1,0 +1,230 @@
+--- a/walk.mjs
++++ b/walk.mjs
+@@ -3,7 +3,7 @@
+ import {runInNewContext} from 'node:vm'
+ import {readFileSync,existsSync} from 'node:fs'
+ import {createHash} from 'node:crypto'
+-const pins={'branch': ['53a147b1ff548728', '4b0acbdb786dcfbc'], 'study': ['ecd0d43b41a4e9a2', '406e9ba51a21c963'], 'guarded': ['c5397315e673704d', '5e57014ab71264a1']}
++const pins={'branch': ['ba72f198fc10e15c', 'ebd2704395ec1129'], 'study': ['b99e6b062cc5208c', '54d52610e595ba4a'], 'candidate': ['7992ef82cdb62c70', '7ced60655f357280']}
+ function pinned(path,prefix){
+   const s=readFileSync(path,'utf8')
+   assert.ok(createHash('sha256').update(s).digest('hex').startsWith(prefix),path)
+@@ -116,7 +116,7 @@
+     assert.ok(document.activeElement===first('#ask-toggle'))
+   }
+   return {refresh,ask,confirm,status,rows,all,first,escape,
+-    lists,reads,tree,
++    lists,reads,tree,manifest,publicState:()=>document.toString()+evaluate('JSON.stringify([ALL,V,window.__crmView])'),
+     fail(prefix){fault=prefix},
+     hold(prefix,reject){
+       let release
+@@ -334,7 +334,6 @@
+ // A linked UI file can have a full path while CRM data is one level at a time.
+ for(const build of Object.keys(pins))for(const linked of [false,true]){
+ 
+-  const guarded=build==='guarded'
+   for(const extra of ['subvaults/crm-ui/app.js','/crm-ui-fallback/app.js','.vault/meta','.sg_vault/meta']){
+     for(const dir of ['crm','board'])for(const coverage of ['none','opposite','partial']){
+       const local=structuredClone(files)
+@@ -351,29 +350,27 @@
+       if(coverage==='partial')root.push(...Object.keys(files).map(path=>({path})))
+       const partial=coverage==='partial'
+       const count=app.lists.length
+-      await app.refresh(partial?(guarded?0:2):3)
++      await app.refresh(partial?0:3)
+       assert.equal(await app.confirm(stale),null)
+-      assert.equal(app.lists.slice(count).includes(folder),guarded||!partial)
++      assert.ok(app.lists.slice(count).includes(folder))
+       const report=await compareFolders(prefix=>app.tree.get(prefix))
+       assert.equal(report.status,'different')
+       assert.equal(report[dir].folderOnly,partial?1:2)
+       assert.equal(report[dir].shared,partial?1:0)
+-      if(partial&&guarded){
++      if(partial){
+         assert.match(app.status(),/unavailable/)
+         assert.equal(await app.ask(),null)
+         assert.equal(app.all('.ask-copy').length,0)
+       }else{
+         const copy=await app.confirm(await app.ask())
+-        const next=partial?id:'org-task0002'
++        const next='org-task0002'
+         assert.equal(copy.split('\n')[0],'board/tasks/'+next+'.json')
+         assert.equal(JSON.parse(copy.slice(copy.indexOf('\n')+1)).id,next)
+       }
+       app.fail(folder)
+-      await app.refresh(partial&&!guarded?2:0)
+-      if(!partial||guarded){
+-        assert.match(app.status(),/unavailable/)
+-        assert.equal(await app.ask(),null)
+-      }else assert.ok(await app.ask())
++      await app.refresh(0)
++      assert.match(app.status(),/unavailable/)
++      assert.equal(await app.ask(),null)
+       app.fail(null)
+       root.splice(root.findIndex(row=>row.path===extra))
+       await app.refresh(3)
+@@ -392,13 +389,12 @@
+     const calls=recursive.lists.length
+     await recursive.refresh()
+     assert.ok(await recursive.confirm(await recursive.ask()))
+-    assert.deepEqual(recursive.lists.slice(calls),guarded?['','crm/tasks/','board/tasks/','','crm/tasks/','board/tasks/']:['',''])
++    assert.deepEqual(recursive.lists.slice(calls),['','crm/tasks/','board/tasks/','','crm/tasks/','board/tasks/'])
+   }
+-  console.log(build,linked?'linked':'direct',guarded?'24 conflicts avoided':'16 conflicts avoided, 8 same-folder collisions detected','4 recursive controls')
++  console.log(build,linked?'linked':'direct','24 conflicts avoided','4 recursive controls')
+ }
+ // Root unchanged at confirmation. Only the direct folder listing changes.
+ for(const build of Object.keys(pins))for(const linked of [false,true]){
+-  const guarded=build==='guarded'
+   for(const dir of ['crm','board'])for(const change of ['extra','swap','missing','failed']){
+     const app=await start(build,linked)
+     const root=app.tree.get('')
+@@ -410,22 +406,20 @@
+     if(change==='extra'||change==='swap')rows.push({name:'org-task0001.json'})
+     if(change==='failed')app.fail(prefix)
+     const text=await app.confirm(pending)
+-    if(guarded){
+-      assert.equal(text,null)
+-      assert.equal(app.all('.ask-copy').length,0)
+-      assert.match(app.status(),/unavailable/)
+-      assert.equal(await app.ask(),null)
+-    }else assert.match(text,/^board\/tasks\/org-task0001\.json/)
++    assert.equal(text,null)
++    assert.equal(app.all('.ask-copy').length,0)
++    assert.match(app.status(),/unavailable/)
++    assert.equal(await app.ask(),null)
+     app.fail(null)
+     app.tree.set(prefix,saved)
+     await app.refresh()
+     assert.equal(app.all('.ask-copy').length,0)
+-    if(guarded&&(change==='extra'||change==='swap')){
++    if(change==='extra'||change==='swap'){
+       assert.equal(await app.ask(),null)
+       assert.match(app.first('#ask-task-state').textContent,/earlier listing/)
+     }else assert.ok(await app.ask())
+   }
+-  if(guarded){
++  {
+     const app=await start(build,linked)
+     app.tree.get('').push(...Object.keys(files).map(path=>({path})))
+     await app.refresh()
+@@ -442,5 +436,71 @@
+     assert.equal(app.all('.ask-copy').length,0)
+     assert.ok(await app.confirm(action))
+   }
+-  console.log(build,linked?'linked':'direct','8 confirmation cases',guarded?'blocked':'showed text')
++  console.log(build,linked?'linked':'direct','8 confirmation cases blocked')
++}
++
++// A coherent change between load and confirmation can leave readText unchanged.
++for(const build of Object.keys(pins))for(const linked of [false,true]){
++  const candidate=build==='candidate'
++  const results={}
++  for(const target of ['crm','board','manifest'])for(const mode of [
++    'both advance','lost','stable','new','absent','text edit',
++    ...target==='manifest'?[]:['split','root advances','folder advances','one level']
++  ]){
++    const local=structuredClone(files)
++    const app=await open(build,linked,local)
++    const root=app.tree.get('')
++    if(mode!=='one level')root.push(...Object.keys(local).map(path=>({path})))
++    const manifest=target==='manifest'
++    const path=manifest?'manifest.json':Object.keys(local).find(p=>p.startsWith(target+'/'))
++    const top=root.find(e=>(e.path||e.name)===path)
++    const child=manifest?null:app.tree.get(target+'/tasks/')[0]
++    const markers=(a,b)=>{
++      if(top)top.blob_id=a
++      if(child)child.blob_id=b
++    }
++    const a='synthetic-marker-before',b='synthetic-marker-after'
++    const initial=['new','absent'].includes(mode)?undefined:a
++    markers(mode==='folder advances'?null:initial,mode==='root advances'?null:initial)
++    await app.refresh()
++    const pending=await app.ask()
++    assert.ok(pending)
++    if(mode==='split')markers(a,b)
++    if(mode==='lost')markers('  ',undefined)
++    if(mode==='root advances')markers(b,null)
++    if(mode==='folder advances')markers(null,b)
++    if(['both advance','one level','new'].includes(mode))markers(b,b)
++    if(mode==='text edit'){
++      if(manifest)app.manifest.name='Updated example'
++      else local[path].title='Different task title'
++    }
++    const reads=app.reads.length,calls=app.lists.length
++    const copy=await app.confirm(pending)
++    const drift=['both advance','one level','root advances','folder advances'].includes(mode)
++    const block=mode==='split'||mode==='text edit'||candidate&&(drift||mode==='lost')
++    assert.equal(copy===null,block,build+' '+target+' '+mode)
++    assert.ok(!app.publicState().includes('synthetic-marker-'))
++    if(mode!=='one level')assert.deepEqual(app.lists.slice(calls),mode==='split'&&target==='crm'?['','crm/tasks/']:['','crm/tasks/','board/tasks/'])
++    if(block){
++      assert.match(app.status(),/unavailable/)
++      assert.equal(app.all('.ask-copy').length,0)
++      assert.equal(await app.ask(),null)
++      const message=app.all('.ask-proposal .ask-earlier').map(e=>e.textContent).join(' ')
++      if(mode!=='text edit')assert.equal(app.reads.length,reads)
++      if(drift)assert.match(message,/changed version since the last load/)
++      if(mode==='lost')assert.match(message,/previously listed version/)
++      if(mode==='split')assert.match(message,/different versions/)
++      markers(b,b)
++      await app.refresh()
++      assert.equal(await app.confirm(pending),null)
++      assert.match(await app.confirm(await app.ask()),/^board\/tasks\/org-task0001\.json/)
++    }else{
++      assert.match(copy,/^board\/tasks\/org-task0001\.json/)
++      assert.equal(app.reads.length-reads,3)
++    }
++    assert.ok(!app.publicState().includes('synthetic-marker-'))
++    const k=(drift?'advance':mode==='lost'?'lost':block?'existing check':'allowed')+(block?' paused':' shown')
++    results[k]=(results[k]||0)+1
++  }
++  console.log(build,linked?'linked':'direct',JSON.stringify(results))
+ }
+--- a/record.mjs
++++ b/record.mjs
+@@ -3,7 +3,7 @@
+ import {runInNewContext} from 'node:vm'
+ import {readFileSync,existsSync} from 'node:fs'
+ import {createHash} from 'node:crypto'
+-const pins={'branch': ['53a147b1ff548728', '4b0acbdb786dcfbc'], 'study': ['ecd0d43b41a4e9a2', '406e9ba51a21c963'], 'guarded': ['c5397315e673704d', '5e57014ab71264a1']}
++const pins={'branch': ['ba72f198fc10e15c', 'ebd2704395ec1129'], 'study': ['b99e6b062cc5208c', '54d52610e595ba4a'], 'candidate': ['7992ef82cdb62c70', '7ced60655f357280']}
+ function pinned(path,prefix){
+   const s=readFileSync(path,'utf8')
+   assert.ok(createHash('sha256').update(s).digest('hex').startsWith(prefix),path)
+--- a/inventory.test.mjs
++++ b/inventory.test.mjs
+@@ -36,6 +36,9 @@
+     }))
+   }
+   const first=snapshot('Two synthetic tasks')
++  const bytes=()=>['crm/tasks/t-0042.json','board/tasks/t-0043.json'].map(path=>cli(copy,'cat',path))
++  const original=bytes()
++  assert.ok(original.every(text=>JSON.parse(text).title==='Initial'))
+   put('crm','t-0042','Edited without a timestamp change')
+   rmSync(join(copy,'board/tasks/t-0043.json'))
+   put('board','org-task0001','Replacement')
+@@ -49,4 +52,23 @@
+     assert.deepEqual(r.board,{shared:Number(a===b),compared:Number(a===b),changed:0,
+       rootOnly:Number(a!==b),folderOnly:Number(a!==b)})
+   }
++
++  // Compare snapshots without returning host metadata. A task blob is
++  // evidence about its contents, never proof of an uninterrupted history.
++  put('crm','t-0042','Initial')
++  rmSync(join(copy,'board/tasks/org-task0001.json'))
++  put('board','t-0043','Initial')
++  const restored=snapshot('Restore both original task records')
++  assert.ok(bytes().every((text,i)=>text===original[i]))
++  writeFileSync(join(copy,'note.txt'),'Synthetic note')
++  const unrelated=snapshot('Change an unrelated file')
++  for(const [name,old,fresh] of [['restore',first,restored],['unrelated',restored,unrelated]]){
++    const result=await compareFolders(prefix=>(prefix?fresh:old).get(prefix))
++    for(const side of ['crm','board']){
++      assert.equal(result[side].shared,1)
++      assert.equal(result[side].compared,1)
++      assert.equal(result[side].rootOnly+result[side].folderOnly,0)
++    }
++    t.diagnostic(name+' · changed markers '+(result.crm.changed+result.board.changed)+' of 2')
++  }
+ })
