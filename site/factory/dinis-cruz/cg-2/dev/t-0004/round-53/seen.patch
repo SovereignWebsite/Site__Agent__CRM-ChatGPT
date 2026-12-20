@@ -1,0 +1,71 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -225,7 +225,12 @@
+       if (isDir(e)) {
+         ensureCurrent();
+         if (depth < 12) await walk(p + '/', depth + 1, checked(await sg.vfs.list(p + '/')));
+-      } else out.push({ path: p, size: e.size ?? null });
++      } else {
++        // A later folder can fail or stall. Remember the resolved filename
++        // now, without turning an incomplete listing into a task count.
++        rememberTaskId(p);
++        out.push({ path: p, size: e.size ?? null });
++      }
+     }
+   }
+   // The SG/App host's sg.vfs.list(prefix) is recursive (found 1 Dec 2026 on dev.vault.sgraph.ai: every entry under the
+@@ -241,7 +246,11 @@
+     for (const e of top) {
+       const p = norm(e.path || e.name).replace(/\/$/, '');
+       if (!p || seen.has(p) || /^(\.vault|\.sg_vault|subvaults|crm-ui-fallback)(\/|$)/.test(p)) continue;
+-      seen.add(p); if (!isDir(e)) out.push({ path: p, size: e.size ?? null });
++      seen.add(p);
++      if (!isDir(e)) {
++        rememberTaskId(p);
++        out.push({ path: p, size: e.size ?? null });
++      }
+     }
+     return out;
+   }
+@@ -702,11 +711,9 @@
+ // A fresh model forgets earlier suggestions. Carry forward only the largest
+ // numbered ID whose copy text was shown in this page, across both layouts.
+ let lastShownTaskId = '';
+-function rememberTaskIds(listing) {
+-  for (const file of listing) {
+-    const id = /^(?:crm|board)\/tasks\/(org-task[0-9]{4,56})\.json$/.exec(file.path)?.[1];
+-    if (id) observedTaskIds.add(id);
+-  }
++function rememberTaskId(path) {
++  const id = /^(?:crm|board)\/tasks\/(org-task[0-9]{4,56})\.json$/.exec(path)?.[1];
++  if (id) observedTaskIds.add(id);
+ }
+ let taskIdConflict = false;
+ const taskIdWarning = 'Draft paused. The suggested ID appeared in an earlier listing. Nothing was saved. Check the vault, branch and revision with the owner before trying again.';
+@@ -1202,7 +1209,6 @@
+   try {
+     const listed = (await listAll(current, onFolder)).filter(relevant);
+     if (!current()) return expired;
+-    rememberTaskIds(listed);
+     if (listed.some(f => destinations.includes(f.path))) {
+       reason = 'The suggested ID is now in use.';
+     } else if (listed.length !== paths.size || listed.some(f => !paths.has(f.path))) {
+@@ -1219,7 +1225,9 @@
+         progress?.(++checked, paths.size);
+       }, current);
+       if (!current()) return expired;
+-      return { copy: p.path + '\n' + JSON.stringify(p.after, null, 2) };
++      // A stopped or overlapping check may have seen this ID since Ask.
++      if (observedTaskIds.has(id)) reason = 'This ID appeared in an earlier listing.';
++      else return { copy: p.path + '\n' + JSON.stringify(p.after, null, 2) };
+     }
+   } catch { /* Never display host error details. */ }
+   if (!current()) return expired;
+@@ -1262,7 +1270,6 @@
+   if (hasSg()) {
+     if (!trigger) setSub('Listing the vault…');
+     listing = await listAll();
+-    rememberTaskIds(listing);
+     const entries = listing.filter((f) => wanted(f.path) && !tooBig(f));
+     if (!trigger) setSub(`Reading ${entries.length} records…`);
+     files = await readSome(entries, (d, n) => !trigger && setSub(`Reading records… ${d} of ${n}`));
