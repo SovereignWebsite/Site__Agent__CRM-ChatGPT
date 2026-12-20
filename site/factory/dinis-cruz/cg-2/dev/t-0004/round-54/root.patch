@@ -1,0 +1,27 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -226,11 +226,12 @@
+     onFolder?.(++folders);
+     return resolved;
+   }
++  const excluded = p => /^(\.vault|\.sg_vault|subvaults|crm-ui-fallback)(\/|$)/.test(p);
+   async function walk(depth, entries, recursive = false) {
+     for (const { p, directory, size } of entries) {
+       // not walked: the vault's own metadata, linked vaults (subvaults/: the CRM UI itself, under Vault of Vaults) and the
+       // UI's fallback copy; they are not CRM data, and a linked vault's tree is its own
+-      if (!p || seen.has(p) || /^(\.vault|\.sg_vault|subvaults|crm-ui-fallback)(\/|$)/.test(p)) continue;
++      if (!p || seen.has(p) || excluded(p)) continue;
+       seen.add(p);
+       if (directory) {
+         if (recursive || depth >= 12) continue;
+@@ -249,7 +250,9 @@
+     root = await sg.vfs.list('/');
+   }
+   const top = checked(root);
+-  await walk(0, top, top.some(entry => entry.p.includes('/')));
++  // A linked UI or metadata path says nothing about how data folders
++  // were listed. Use the same exclusions as the directory walk.
++  await walk(0, top, top.some(({ p }) => !excluded(p) && p.includes('/')));
+   ensureCurrent();
+   return out;
+ }
