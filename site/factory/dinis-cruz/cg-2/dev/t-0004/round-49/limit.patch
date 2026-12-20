@@ -1,0 +1,51 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -262,10 +262,25 @@
+   }
+   await Promise.all(Array.from({ length: 8 }, worker));
+ }
+-async function readSome(paths, onProgress) {
++// A task may have grown since listing, or the host may omit size.
++// One UTF-16 code unit encodes to at most three UTF-8 bytes. Only
++// measure ambiguous lengths, with a bounded buffer and no extra reads.
++function exceedsTaskLimit(text) {
++  if (typeof text !== 'string' || text.length * 3 <= MAX_BYTES) return false;
++  if (text.length > MAX_BYTES) return true;
++  return new TextEncoder().encodeInto(text, new Uint8Array(MAX_BYTES)).read < text.length;
++}
++async function readSome(entries, onProgress) {
++  const paths = entries.map(f => f.path);
++  const inputs = new Map(entries.filter(f => taskFile(f.path) || f.path === 'manifest.json').map(f => [f.path, f]));
+   const files = {};
+   let done = 0;
+   await visitFiles(paths, (path, text) => {
++    const entry = inputs.get(path);
++    if (entry && exceedsTaskLimit(text)) {
++      entry.overLimit = true;
++      text = null;
++    }
+     files[path] = text;
+     if (++done % 20 === 0) onProgress(done, paths.length);
+   });
+@@ -386,7 +401,7 @@
+ const MAX_BYTES = 5 * 1024 * 1024;   // cl-1.conductor.crm, 1 Dec 2026: cap what is loaded at 5 MB a file
+ const IMG = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i, TEXT = /\.(md|markdown|txt)$/i;
+ const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', svg: 'image/svg+xml' };
+-const tooBig = (f) => f.size != null && f.size > MAX_BYTES;
++const tooBig = (f) => f.overLimit === true || (f.size != null && f.size > MAX_BYTES);
+ const sizeText = (n) => (n == null ? '' : n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : (n / 1048576).toFixed(1) + ' MB');
+ const canRead = () => hasSg() && typeof sg.vfs.read === 'function';
+ const canPreview = () => hasSg() && sg.ui && typeof sg.ui.preview === 'function';
+@@ -1211,9 +1226,9 @@
+   if (hasSg()) {
+     if (!trigger) setSub('Listing the vault…');
+     listing = await listAll();
+-    const paths = listing.filter((f) => wanted(f.path) && !tooBig(f)).map((f) => f.path);
+-    if (!trigger) setSub(`Reading ${paths.length} records…`);
+-    files = await readSome(paths, (d, n) => !trigger && setSub(`Reading records… ${d} of ${n}`));
++    const entries = listing.filter((f) => wanted(f.path) && !tooBig(f));
++    if (!trigger) setSub(`Reading ${entries.length} records…`);
++    files = await readSome(entries, (d, n) => !trigger && setSub(`Reading records… ${d} of ${n}`));
+   } else {
+     DEMO_MODE = true;
+     files = DEMO.files || {};
