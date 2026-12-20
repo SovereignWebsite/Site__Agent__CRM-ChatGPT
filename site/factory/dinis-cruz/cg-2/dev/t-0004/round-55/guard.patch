@@ -1,0 +1,29 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -275,6 +275,26 @@
+     }
+   }
+   await walk(0, top, top.some(({ p }) => !excluded(p) && p.includes('/')));
++  // Study for hosts with direct prefix listing. A visible file does not
++  // establish that all siblings were listed. Compare paths before use.
++  for (const dir of ['crm', 'board']) {
++    const prefix = dir + '/tasks/';
++    if (!covered.has(dir + '/tasks') || !top.some(e => e.directory &&
++        (e.p === dir || e.p === dir + '/tasks'))) continue;
++    ensureCurrent();
++    let rows;
++    try {
++      rows = checked(await sg.vfs.list(prefix), prefix);
++    } catch {
++      ensureCurrent();
++      throw new TaskFolderError();
++    }
++    const expected = new Set(out.filter(e => e.path.startsWith(prefix) && taskFile(e.path)).map(e => e.path));
++    for (const row of rows) {
++      if (!row.directory && taskFile(row.p) && !expected.delete(row.p)) throw new Error('Task listings disagree');
++    }
++    if (expected.size) throw new Error('Task listings disagree');
++  }
+   ensureCurrent();
+   return out;
+ }
