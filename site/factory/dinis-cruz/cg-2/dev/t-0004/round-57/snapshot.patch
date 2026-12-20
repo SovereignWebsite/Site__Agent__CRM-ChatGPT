@@ -1,0 +1,129 @@
+--- a/walk.mjs
++++ b/walk.mjs
+@@ -3,7 +3,7 @@
+ import {runInNewContext} from 'node:vm'
+ import {readFileSync,existsSync} from 'node:fs'
+ import {createHash} from 'node:crypto'
+-const pins={'branch': ['ba72f198fc10e15c', 'ebd2704395ec1129'], 'study': ['b99e6b062cc5208c', '54d52610e595ba4a'], 'candidate': ['7992ef82cdb62c70', '7ced60655f357280']}
++const pins={branch:['340c95ea938f9533','bee20514e09ec842'],study:['c431a9d4439eea87','fd554bcac2ce3f6d']}
+ function pinned(path,prefix){
+   const s=readFileSync(path,'utf8')
+   assert.ok(createHash('sha256').update(s).digest('hex').startsWith(prefix),path)
+@@ -16,7 +16,7 @@
+     {schema:'crm.task/1',id,title:'Synthetic check',owner:'Dev',stage:'working',updated_at:'2026-12-16T09:05:00Z'}]))
+ import {compareFolders} from './folders.mjs'
+ import {route} from './routes.mjs'
+-async function open(build,linked,files){
++async function open(build,linked,files,configure){
+   const root=build+'/vov/'
+   const [page,script]=pins[build]
+   const html=linked?pinned(root+'loader/index.html','0409f435dba4d16d'):
+@@ -37,6 +37,7 @@
+     tree.set(dir+'/',[{name:'tasks',dir:true}])
+     tree.set(dir+'/tasks/',Object.keys(files).filter(p=>p.startsWith(dir+'/')).map(p=>({name:p.split('/').pop()})))
+   }
++  configure?.(tree,manifest)
+   let pending, fault
+   const lists=[], reads=[]
+   const sg={app:{writable:false},vfs:{
+@@ -91,7 +92,7 @@
+ 
+ 
+   async function refresh(expected=2){
+-    first('.task-panel button').click()
++    first('.task-head button').click()
+     await tick()
+     assert.equal(rows(),expected)
+   }
+@@ -441,7 +442,6 @@
+ 
+ // A coherent change between load and confirmation can leave readText unchanged.
+ for(const build of Object.keys(pins))for(const linked of [false,true]){
+-  const candidate=build==='candidate'
+   const results={}
+   for(const target of ['crm','board','manifest'])for(const mode of [
+     'both advance','lost','stable','new','absent','text edit',
+@@ -477,7 +477,7 @@
+     const reads=app.reads.length,calls=app.lists.length
+     const copy=await app.confirm(pending)
+     const drift=['both advance','one level','root advances','folder advances'].includes(mode)
+-    const block=mode==='split'||mode==='text edit'||candidate&&(drift||mode==='lost')
++    const block=mode==='split'||mode==='text edit'||drift||mode==='lost'
+     assert.equal(copy===null,block,build+' '+target+' '+mode)
+     assert.ok(!app.publicState().includes('synthetic-marker-'))
+     if(mode!=='one level')assert.deepEqual(app.lists.slice(calls),mode==='split'&&target==='crm'?['','crm/tasks/']:['','crm/tasks/','board/tasks/'])
+@@ -504,3 +504,45 @@
+   }
+   console.log(build,linked?'linked':'direct',JSON.stringify(results))
+ }
++
++// Recursive, marker-free snapshot with just one advertised task folder.
++for(const build of Object.keys(pins))for(const linked of [false,true]){
++  for(const dir of ['crm','board']){
++    const folder=dir+'/tasks/', path=folder+'t-0043.json'
++    const title='Choose a date'
++    const record={...fixtures['crm/tasks/t-0043.json'],title}
++    const self={name:'tasks',path:folder,size:0,type:'folder'}
++    const file={name:'t-0043.json',path,size:240,type:'file'}
++    const app=await open(build,linked,{[path]:record},(tree,manifest)=>{
++      if(dir==='crm')delete manifest.layout
++      tree.clear()
++      tree.set('',[{name:'manifest.json',path:'manifest.json',size:120,type:'file'},
++        {name:dir,path:dir+'/',size:0,type:'folder'},self,file])
++      tree.set(folder,[self,file])
++    })
++    assert.equal(app.rows(),1)
++    assert.deepEqual(app.lists,['',folder])
++    assert.match(app.status(),/open copy/)
++    assert.equal(app.all('.task-head button').length,1)
++    assert.equal(app.first('.task-head button').textContent.trim(),'Refresh tasks')
++    assert.equal(app.first('.task-list summary').firstChild.textContent.trim(),title)
++    app.first('#ask-toggle').click()
++    await tick()
++    for(const wrong of [{...self,path:'elsewhere/tasks/'},{...file,path:folder.slice(0,-1)}]){
++      const stale=await app.ask()
++      assert.ok(stale)
++      app.tree.set(folder,[wrong,file])
++      assert.equal(await app.confirm(stale),null)
++      assert.match(app.status(),/unavailable/)
++      assert.equal(await app.ask(),null)
++      app.tree.set(folder,[self,file])
++      await app.refresh(1)
++      assert.equal(await app.confirm(stale),null)
++    }
++    const text=await app.confirm(await app.ask())
++    assert.equal(text.split('\n')[0],folder+'org-task0001.json')
++    assert.equal(app.lists.length,12)
++    assert.ok(app.lists.every((p,i)=>p===(i%2?folder:'')))
++  }
++  console.log(build,linked?'linked':'direct','both single-folder cases recovered')
++}
+--- a/record.mjs
++++ b/record.mjs
+@@ -3,7 +3,7 @@
+ import {runInNewContext} from 'node:vm'
+ import {readFileSync,existsSync} from 'node:fs'
+ import {createHash} from 'node:crypto'
+-const pins={'branch': ['ba72f198fc10e15c', 'ebd2704395ec1129'], 'study': ['b99e6b062cc5208c', '54d52610e595ba4a'], 'candidate': ['7992ef82cdb62c70', '7ced60655f357280']}
++const pins={branch:['340c95ea938f9533','bee20514e09ec842'],study:['c431a9d4439eea87','fd554bcac2ce3f6d']}
+ function pinned(path,prefix){
+   const s=readFileSync(path,'utf8')
+   assert.ok(createHash('sha256').update(s).digest('hex').startsWith(prefix),path)
+@@ -88,7 +88,7 @@
+   async function refresh(next){
+     files=next
+     focus=null
+-    const button=document.querySelector('.task-panel button')
++    const button=document.querySelector('.task-head button')
+     button.click()
+     await tick()
+     return state()
+@@ -307,7 +307,7 @@
+       assert.doesNotMatch(recovered.status,/total unavailable/i)
+       assert.match(recovered.status,expected)
+       if(files[path]!==done)assert.doesNotMatch(recovered.status,/marked done/)
+-      assert.equal(app.focus(),app.all('.task-panel button')[0])
++      assert.equal(app.focus(),app.all('.task-head button')[0])
+       noSource()
+       assert.equal(await app.confirm(draft),null)
+       assert.equal((await app.refresh({[path]:current})).rows,1)

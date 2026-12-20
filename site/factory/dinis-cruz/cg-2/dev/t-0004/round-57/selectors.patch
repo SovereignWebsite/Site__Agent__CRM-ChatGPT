@@ -1,0 +1,44 @@
+--- a/crm/tests/browser-vault-task-reads.cjs
++++ b/crm/tests/browser-vault-task-reads.cjs
+@@ -54,5 +54,5 @@
+       await p.goto(source);
+       const status = p.locator('#task-status'), rows = p.locator('.task-list summary');
+-      const active = () => p.evaluate(() => document.activeElement.innerText.trim());
++      const active = () => p.evaluate(() => document.activeElement.matches('summary') ? document.activeElement.firstChild.textContent.trim() : document.activeElement.innerText.trim());
+       const key = async (label) => {
+         for (let i = 0; i < 60; i++) { if ((await active()) === label) break; await p.keyboard.press('Tab'); }
+@@ -63,5 +63,5 @@
+         await p.evaluate((m) => { window.mode = m; }, mode);
+         await key('Refresh tasks');
+-        await p.locator('.task-panel button:disabled').waitFor({ state: 'detached' });
++        await p.locator('.task-head button:disabled').waitFor({ state: 'detached' });
+         check(await p.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return r.top >= document.querySelector('nav').getBoundingClientRect().bottom && r.bottom <= innerHeight; }), `${at} ${mode}: focus is not on screen`);
+       };
+@@ -72,5 +72,5 @@
+         else check(n === 0 && t.includes('unavailable'), `${at} ${mode}: ${n} rows, "${t}"`);
+         check((await status.getAttribute('role')) === 'status', `${at} ${mode}: status has no role`);
+-        check((await p.locator('.task-panel button').getAttribute('aria-describedby')) === 'task-status', `${at} ${mode}: Refresh not described by the status`);
++        check((await p.locator('.task-head button').getAttribute('aria-describedby')) === 'task-status', `${at} ${mode}: Refresh not described by the status`);
+         check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${at} ${mode}: sideways scroll`);
+       };
+@@ -105,7 +105,7 @@
+           await p.evaluate(() => { window.mode = 'late'; window.gate = new Promise((r) => { window.resume = r; }); });
+           await key('Refresh tasks');
+-          await p.locator('.task-panel button:disabled').waitFor();
++          await p.locator('.task-head button:disabled').waitFor();
+           await p.locator('nav button[data-view="overview"]').click();
+-          const retry = p.locator('.task-panel button');
++          const retry = p.locator('.task-head button');
+           await retry.focus();
+           await p.evaluate(() => window.resume());
+--- a/crm/tests/browser-vault-task-refresh.cjs
++++ b/crm/tests/browser-vault-task-refresh.cjs
+@@ -75,6 +75,6 @@
+         if (await p.isVisible('#ask')) await toggle();
+         await p.evaluate((m) => { window.mode = m; }, mode);
+-        await press('.task-panel button');
+-        if (mode !== 'held') await p.locator('.task-panel button:enabled').waitFor();
++        await press('.task-head button');
++        if (mode !== 'held') await p.locator('.task-head button:enabled').waitFor();
+       };
+       const cards = p.locator('.ask-proposal'), copies = p.locator('.ask-copy'), status = p.locator('#task-status');
