@@ -1,0 +1,73 @@
+--- a/record.mjs
++++ b/record.mjs
+@@ -3,7 +3,7 @@
+ import {runInNewContext} from 'node:vm'
+ import {readFileSync,existsSync} from 'node:fs'
+ import {createHash} from 'node:crypto'
+-const pins={'continued':['6d8350e29c560fc4','332cbe09124805f7'],'branch': ['7f3c1923d8b071d3', 'a40eda6a950f1c68'], 'revised': ['e2d84220dbe539a3', '44de4aa9cdd821f9'], 'study': ['008f74241286ea50', '226cc8d4cda6fa25']}
++const pins={'branch': ['d402e5a59f09a43a', 'b7b047372cc733f0'], 'study': ['67bc6f8fd8f88b41', 'a04b3d6df2c95b80'], 'candidate': ['36304a3df37997ea', '1abbb8cf0828b6be']}
+ function pinned(path,prefix){
+   const s=readFileSync(path,'utf8')
+   assert.ok(createHash('sha256').update(s).digest('hex').startsWith(prefix),path)
+@@ -153,7 +153,7 @@
+   const file=join(root,path)
+   const read=()=>JSON.parse(readFileSync(file,'utf8'))
+   const reopen=()=>crm.readVault({[path]:readFileSync(file,'utf8')})
+-  const preserves=build==='study'||build==='continued'
++  const preserves=build==='study'||build==='candidate'
+   const writer=preserves?patched:crm
+   try{
+     mkdirSync(dirname(file),{recursive:true})
+@@ -480,14 +480,8 @@
+     await app.refresh({})
+     const firstCard=await app.ask()
+     assert.ok(firstCard)
+-    if(build!=='branch'){
+-      await conflict(app)
+-      assert.equal(await app.confirm(firstCard),null)
+-    }else{
+-      // The PR alone lacks dev's per-model counter and repeats the first ID.
+-      assert.match(firstCard.closest('.ask-proposal').querySelector('.ask-brief code').textContent,/org-task0001/)
+-      await copy(app,first)
+-    }
++    await conflict(app)
++    assert.equal(await app.confirm(firstCard),null)
+     await app.refresh({[prior]:{...task,id:'org-task0002'}})
+     await copy(app,'org-task0003')
+   }
+@@ -500,7 +494,7 @@
+   console.log(build,linked?'linked':'direct',dir,destination,'missing ID checks passed','two controls passed')
+ }
+ async function shown(build,linked,from,to){
+-  const advanced=build==='continued'
++
+   const host={raw:{}}
+   const layout=dir=>{host.raw['manifest.json']=JSON.stringify({schema:'crm.vault/1',synthetic:true,
+     owner:'Dev',name:'Sample',generated_at:stamp,layout:dir==='board'?'board/1':undefined})}
+@@ -547,22 +541,21 @@
+     await app.refresh(next)
+     assert.equal(app.all('.ask-copy').length,0)
+     if(mode==='unconfirmed')assert.equal(await app.confirm(button),null)
+-    if(mode==='retained'&&build==='branch')await show(app,to,1,'Second')
+-    else await show(app,to,mode==='retained'?10:n+(displayed&&advanced?2:1),'Second')
++    await show(app,to,mode==='retained'?10:n+(displayed?2:1),'Second')
+   }
+-  if(build!=='branch'){
++  {
+     const app=await start()
+     const first=await app.ask('Earlier'),second=await app.ask('Later')
+     await show(app,from,2,'Later',second)
+     await show(app,from,1,'Earlier',first)
+     layout(to)
+     await app.refresh({})
+-    await show(app,to,advanced?3:1,'Third')
++    await show(app,to,3,'Third')
+   }
+   await show(await start(),from,1,'Independent page')
+   console.log(build,linked?'linked':'direct',from,to,'shown controls passed')
+ }
+-const builds=process.argv.includes('--compare')?Object.keys(pins):['study','continued']
++const builds=Object.keys(pins)
+ for(const build of builds)for(const linked of [false,true])for(const dir of ['crm','board']){
+   if(!process.argv.includes('--shown-only')){
+     await replay(build,linked,dir)
