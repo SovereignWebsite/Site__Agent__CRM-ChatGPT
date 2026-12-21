@@ -1,0 +1,28 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -110,12 +110,13 @@
+ .task-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+ .task-head h2,.task-panel p{margin:0}
+ .task-panel p{margin:8px 0 12px}
+-.task-head button,.task-list summary{min-height:44px;font:600 15px/1.45 system-ui;cursor:pointer;padding:10px 12px}
+-.task-head button{border:1px solid var(--accent);border-radius:8px;color:var(--accent);background:var(--panel)}
++.vault-retry,.task-head button,.task-list summary{min-height:44px;font:600 15px/1.45 system-ui;cursor:pointer;padding:10px 12px}
++.vault-retry,.task-head button{border:1px solid var(--accent);border-radius:8px;color:var(--accent);background:var(--panel)}
+ .task-list summary{border-top:1px solid var(--line);color:var(--accent)}
+ .task-asof{display:block;color:var(--mute);font-size:14px}
+ .task-list .badge{font-size:14px;max-width:100%}
+-.task-panel :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
++.vault-retry{min-width:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
++.vault-retry:focus-visible,.task-panel :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+ .task-panel :is(summary,button){scroll-margin-block:32vh}
+ </style>
+ </head>
+@@ -1056,7 +1057,7 @@
+   } catch {
+     pauseTasks();
+     ask.disabled = true;
+-    const button = h('button', { type: 'button' }, 'Retry opening vault');
++    const button = h('button', { type: 'button', class: 'vault-retry' }, 'Retry opening vault');
+     button.addEventListener('click', () => openVault(button));
+     document.getElementById('main').replaceChildren(
+       h('div', { class: 'msg bad', role: 'alert' }, 'Could not read the vault. '), button);

@@ -1,0 +1,184 @@
+--- a/midnight.mjs
++++ b/midnight.mjs
+@@ -13,11 +13,11 @@
+ const fixtures=JSON.parse(pinned('data.json','bd38e6ffcf5357bf')).files
+ const tasks=Object.fromEntries(Object.entries(fixtures).filter(([p])=>p.startsWith('crm/tasks/')))
+ const pins={
+-  header:['2fa8061b8126707b','b7d544507f64096f','0bdb14e3a9b8b2a6'],
+-  joint:['16f0f975eb2226f7','ee25e703828f6193','1fad47fbabc73b55'],
+-  checked:['95fe73bc878ebed9','36d37e455690c70c','1fad47fbabc73b55']
++  shortcut:['d088d6ae0a1d2c2f','02699df6f46d79a1','c4ec1322014d8d16'],
++  both:['0e1c35c7cf2e42ca','2af797a57e48930d','82bf0cb05024acc8'],
++  target:['9e9e8890937d8b16','b59bd62cc83f89a8','41a57286a5a54269']
+ }
+-const build=process.argv[2]||'checked'
++const build=process.argv[2]||'target'
+ const [page,script,css]=pins[build]
+ const root='../'+build+'/vov/'
+ const beforeMidnight=Date.parse('2028-02-29T23:59:00.000Z')
+@@ -30,12 +30,16 @@
+     pinned(root+'crm-ui/index.html',page)
+   const {document,HTMLElement,CustomEvent,Node}=parseHTML(html)
+   let focus,mode=initial,response,hold,chatHold
++  // Model loss of focus when a focused retry is disabled or replaced.
++  Object.defineProperty(document,'activeElement',{get:()=>focus?.isConnected&&!focus.disabled?focus:document.body})
++  let reads=0,lists=0,calls=0
+   HTMLElement.prototype.focus=function(){focus=this}
+   HTMLElement.prototype.scrollIntoView=function(){}
+   let listed=[]
+   const read=new Map()
+   const sg={app:{writable:false},vfs:{
+     list:async()=>{
++      lists++
+       if(mode==='listing')throw Error('offline')
+       const paths=mode==='empty'?[]:Object.keys(tasks)
+       if(mode==='changed')paths.push('crm/tasks/org-task0001.json')
+@@ -46,6 +50,7 @@
+       return paths.map(path=>({path,size:mode==='oversize'&&path==='manifest.json'?6000000:null}))
+     },
+     readText:async path=>{
++      reads++
+       if(mode==='held')await hold
+       if(path==='manifest.json'){
+         if(mode==='reject')throw Error('offline')
+@@ -69,7 +74,7 @@
+     }
+   },llm:{
+     available:async()=>({ok:true}),models:async()=>[],
+-    chat:async()=>{if(chatHold)await chatHold;const content=response;response='{"answer":"Finished"}';return {content}}
++    chat:async()=>{calls++;if(chatHold)await chatHold;const content=response;response='{"answer":"Finished"}';return {content}}
+   }}
+   const window={sg,scrollTo(){},addEventListener:(...a)=>document.addEventListener(...a),
+     dispatchEvent:e=>document.dispatchEvent(e)}
+@@ -125,10 +130,11 @@
+     await tick()
+     return all('.ask-copy').length>before?all('.ask-copy').at(-1).textContent:null
+   }
+-  return {retry:async next=>{
++  return {active:()=>document.activeElement,counts:()=>[lists,reads,calls],retry:async next=>{
+       mode=next
+       const button=all('button').find(b=>b.textContent==='Retry opening vault')
+       assert.ok(button)
++      button.focus()
+       button.click()
+       await tick()
+     },setNow:value=>{now=value},state,refresh,ask,confirm,all,
+@@ -213,11 +219,11 @@
+ for(const name of ['standalone','linked']){
+   const askApp=await open(name)
+   const bad=await askApp.ask('2025-02-29')
+-  assert.equal(!!bad,build==='header')
++  assert.equal(!!bad,build==='shortcut')
+   if(bad)assert.match(await askApp.confirm(bad),/2025-02-29/)
+   const retry=await askApp.confirm(await askApp.ask('2028-03-02'))
+-  assert.match(retry,(build!=='header')?/org-task0001\.json/:/org-task0002\.json/)
+-  if(build==='header')continue
++  assert.match(retry,(build!=='shortcut')?/org-task0001\.json/:/org-task0002\.json/)
++  if(build==='shortcut')continue
+   for(const frozen of [false,true]){
+     const app=await open(name,'dated',frozen?{generated_at:'2028-02-29T23:59:00Z'}:{})
+     const stamp=()=>app.all('.task-asof').map(el=>el.textContent)
+@@ -265,7 +271,7 @@
+ }
+ 
+ // Exercise changes to the synthetic manifest without editing the fixture.
+-if(build!=='header')for(const name of ['standalone','linked']){
++if(build!=='shortcut')for(const name of ['standalone','linked']){
+   const clock={generated_at:'2028-02-29T23:59:00Z'}
+   const app=await open(name,'dated',clock)
+   const time=()=>app.all('.task-list time')[0].textContent
+@@ -292,7 +298,7 @@
+   clock.generated_at='2028-02-29T23:59:59.999Z'
+   await app.refresh('dated')
+   assert.match(app.state().status,/2028-02-29 UTC/)
+-  assert.equal(time(),build==='checked'?'Due 2028-02-29':'Overdue · 2028-02-29')
++  assert.equal(time(),build!=='shortcut'?'Due 2028-02-29':'Overdue · 2028-02-29')
+   console.log(build,name,'synthetic clock changes and offset recovery PASS')
+ }
+ 
+@@ -300,7 +306,7 @@
+ // turn a paused proposal into a copy for the default task folder.
+ for(const name of ['standalone','linked']){
+   const clock={layout:'board/1',generated_at:'2028-02-29T23:59:00'}
+-  const checked=build==='checked'
++  const checked=build!=='shortcut'
+   const draft=async view=>{
+     const button=await view.ask('2028-03-02')
+     if(!button)return null
+@@ -312,7 +318,7 @@
+   for(const mode of ['reject','lost','blank','null','array','oversize','syntax']){
+     clock.generated_at='2028-02-29T23:59:00'
+     const app=await open(name,'dated',clock)
+-    if(build!=='header')assert.equal(await draft(app),null)
++    if(build!=='shortcut')assert.equal(await draft(app),null)
+     const state=await app.refresh(mode)
+     const folder=await draft(app)
+     if(checked||mode==='syntax'){
+@@ -348,3 +354,67 @@
+     console.log(build,name,'cold retry, recovery and manifest-free legacy PASS')
+   }
+ }
++
++// DOM checks only. Browser geometry and real Tab order need Playwright.
++for(const name of ['standalone','linked']){
++  if(build!=='shortcut'){
++    const cold=await open(name,'reject',{layout:'board/1'})
++    const retry=()=>cold.all('button').find(b=>b.textContent==='Retry opening vault')
++    for(const mode of ['lost','blank','array','syntax','reject']){
++      const old=retry()
++      assert.equal(old.classList.contains('vault-retry'),build==='target')
++      if(build==='target'){
++        const styles=name==='linked'?pinned(root+'crm-ui/app.css',css):
++          pinned(root+'crm-ui/index.html',page).split('<style>')[1].split('</style>')[0]
++        assert.match(styles,/\.vault-retry,\.task-head button,\.task-list summary\{min-height:44px/)
++        assert.match(styles,/\.vault-retry\{min-width:44px;max-width:100%/)
++        assert.match(styles,/\.vault-retry:focus-visible,\.task-panel :focus-visible\{outline:3px/)
++      }
++      const count=cold.counts()[0]
++      await cold.retry(mode)
++      assert.equal(cold.counts()[0],count+1)
++      assert.ok(!old.isConnected&&retry()===cold.active())
++      assert.ok(cold.all('#ask-toggle')[0].disabled)
++    }
++    await cold.retry('normal')
++    assert.ok(!retry()&&cold.active()===cold.all('#ask-toggle')[0])
++    assert.equal(cold.counts()[2],0)
++    assert.equal(cold.state().rows,2)
++  }
++  for(const mode of ['one','held','finish']){
++    const app=await open(name,mode==='one'?'one':'normal')
++    const first=s=>app.all(s)[0]
++    const release=app.delay()
++    if(mode==='one')first('nav button[data-view=files]').click()
++    else await app.refresh('held')
++    first('#ask-toggle').click()
++    await tick()
++    const q=first('#ask-q')
++    q.value='Keep this unsent question'
++    const jump=first('#ask-task-link')
++    assert.equal(jump.getAttribute('aria-describedby'),'ask-task-state')
++    assert.ok(!first('#ask-task-state').hidden)
++    jump.focus()
++    const counts=app.counts()
++    if(mode==='finish'){
++      release()
++      await tick()
++      assert.ok(first('#ask-task-state').hidden)
++      assert.ok(app.active()===q)
++    }else{
++      jump.click()
++      await tick()
++      assert.ok(first('#ask').hidden)
++      const dest=mode==='one'?first('.task-head button'):first('#task-status')
++      assert.ok(app.active()===dest,mode+' focused '+app.active()?.id)
++      assert.deepEqual(app.counts(),counts)
++      first('#ask-toggle').click()
++      await tick()
++      release()
++      await tick()
++    }
++    assert.equal(first('#ask-q').value,'Keep this unsent question')
++    assert.equal(app.counts()[2],0)
++  }
++  console.log(build,name,'retry and Ask navigation PASS')
++}
