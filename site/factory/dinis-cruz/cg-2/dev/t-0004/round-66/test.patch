@@ -1,0 +1,25 @@
+--- a/review-deadlines.test.mjs
++++ b/review-deadlines.test.mjs
+@@ -1,8 +1,8 @@
+ import {test} from 'node:test'
+ import assert from 'node:assert/strict'
+-import * as current from './dates/crm/model/crm.mjs'
+-import * as revised from './revised/crm/model/crm.mjs'
+-import {proposeTask} from './dates/crm/llm/tools.mjs'
++import * as current from './combined/crm/model/crm.mjs'
++import * as revised from './guard/crm/model/crm.mjs'
++import {proposeTask} from './combined/crm/llm/tools.mjs'
+ import {reviewDeadlines} from './review-deadlines.mjs'
+ import {validTaskDay} from './task-day.mjs'
+ 
+@@ -37,8 +37,8 @@
+   const v={tasks:[due,other]}
+   const ids=crm=>crm.taskBoard(v,Date.parse(at)-1).map(t=>[t.id,t.overdue])
+   assert.deepEqual(ids(current),[['a',true],[due.id,true]])
+-  assert.deepEqual(ids(revised),[[due.id,false],['a',false]])
+-  assert.equal(revised.taskBoard(v,Date.parse(at))[0].overdue,true)
++  assert.deepEqual(ids(revised),ids(current))
++  assert.equal(revised.taskBoard(v,Date.parse(at))[1].overdue,true)
+   assert.equal(other.next_step_due,'2025-02-29')
+ })
+ for(const [name,crm] of [['dates',current],['revised',revised]]){

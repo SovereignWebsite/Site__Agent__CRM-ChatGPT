@@ -1,0 +1,73 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -563,14 +563,26 @@
+   publishView(route);
+ }
+ 
++// A synthetic snapshot with a supplied clock needs a real day and an
++// explicit zone. Do not let each reader choose a different instant.
++function usableTaskClock(m) {
++  if (!m?.synthetic || m.generated_at == null) return true;
++  const stamp = m.generated_at;
++  return typeof stamp === 'string' &&
++    /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(stamp) &&
++    Number.isFinite(CRM.taskDueEnd(stamp.slice(0, 10))) && Number.isFinite(Date.parse(stamp));
++}
++let taskClockOK = true;
++const clockWarning = 'Deadline status unavailable. Check the synthetic snapshot time and time zone, then refresh.';
++
+ // A next-step deadline is a calendar date. Keep it independent of the reader's time zone.
+ function taskDue(task) {
+   const due = task.next_step_due;
+   if (due == null || due === '') return null;
+-  const date = typeof due === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(due) && new Date(due);
+-  if (!date || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== due || due.startsWith('0000')) {
++  if (!Number.isFinite(CRM.taskDueEnd(due))) {
+     return h('span', { class: 'badge warn' }, 'Check due date');
+   }
++  if (!taskClockOK) return h('time', { class: 'badge', datetime: due }, due);
+   return h('time', { class: task.overdue ? 'badge bad' : 'badge', datetime: due },
+     (task.overdue ? 'Overdue · ' : 'Due ') + due);
+ }
+@@ -626,7 +638,7 @@
+     status.textContent = taskIssues < 0 ? 'Task total unavailable. The read did not finish. Refresh to try again.' :
+       'Task total unavailable. ' + (taskIssues === 1 ? 'One file needs review.' : taskIssues + ' files need review.') + ' Refresh to try again.';
+   } else {
+-    const tasks = CRM.taskBoard(V, NOW).filter(t => t.open);
++    const tasks = CRM.taskBoard(V, taskClockOK ? NOW : NaN).filter(t => t.open);
+     status.textContent = tasks.length === 1 ? '1 open task in the listed files.' : tasks.length + ' open tasks in the listed files.';
+     for (const task of tasks) {
+       const path = V.board_paths.tasks.get(task.id);
+@@ -641,7 +653,8 @@
+       });
+       list.append(row);
+     }
+-    if (list.querySelector('summary time') && Number.isFinite(NOW)) {
++    if (!taskClockOK) status.append(h('span', { class: 'task-asof warn' }, clockWarning));
++    else if (list.querySelector('summary time') && Number.isFinite(NOW)) {
+       const day = new Date(NOW).toISOString().slice(0, 10);
+       status.append(h('span', { class: 'task-asof' }, 'Deadline status as of ' + day + ' UTC.'));
+     }
+@@ -847,9 +860,10 @@
+ function updateTaskNotice() {
+   const notice = document.getElementById('ask-task-state');
+   if (!notice) return;
+-  notice.hidden = !taskIssues;
++  notice.hidden = !taskIssues && taskClockOK;
+   notice.className = 'ask-earlier';
+-  notice.textContent = taskIssues ? 'Task proposals paused. Refresh tasks on Overview before asking for a draft.' : '';
++  notice.textContent = taskIssues ? 'Task proposals paused. Refresh tasks on Overview before asking for a draft.' :
++    taskClockOK ? '' : 'Task proposals paused. ' + clockWarning;
+ }
+ function pauseTasks() {
+   taskLoad?.abort();
+@@ -896,7 +910,8 @@
+   document.getElementById('about').hidden = true;
+   if (typeof m.about === 'string' && m.about.trim()) { const ab = document.getElementById('about'); ab.textContent = unsecret(m.about.trim()).slice(0, 200); ab.hidden = false; }
+   setSub([m.owner ? 'Owner: ' + m.owner : '', `${V.people.length} people, ${V.orgs.length} companies, ${V.leads.length} leads`, hasSg() ? (sg.app && sg.app.writable === false ? 'read-only view' : '') : ''].filter(Boolean).join(' · '));
+-  if (!issues) taskLoad = new AbortController();
++  taskClockOK = usableTaskClock(m);
++  if (!issues && taskClockOK) taskLoad = new AbortController();
+   // The reader may have tabbed away during the read. Match the control
+   // by destination and kind, since a manifest can rename or reorder it.
+   const active = trigger && document.activeElement;

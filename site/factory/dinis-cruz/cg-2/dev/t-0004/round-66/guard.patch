@@ -1,0 +1,25 @@
+--- a/crm/model/crm.mjs
++++ b/crm/model/crm.mjs
+@@ -2095,12 +2095,22 @@
+   return e;
+ }
+ const taggedErrors = (v, tagged, at) => (tagged == null ? [] : !Array.isArray(tagged) ? [`${at} tagged is not a list`] : tagged.filter((id) => !v.people.some((p) => p.id === id)).map((id) => `${at} tagged ${id} is no person here`));
++// Last millisecond of a recorded UTC day. Invalid legacy dates stay readable.
++export function taskDueEnd(day) {
++  if (typeof day !== 'string' || !DAYISO.test(day) || day.startsWith('0000-')) return NaN;
++  const end = Date.parse(day + 'T23:59:59.999Z');
++  return Number.isFinite(end) && new Date(end).toISOString().slice(0, 10) === day ? end : NaN;
++}
++
+ // org-task0025 (1 Dec 2026): initiative?, owner_id? (the person who claimed it), scheduled_for? (shown as Booked), tagged?
+ // (person ids, agents included) and history (a line per new stage or owner: { stage, owner, at, by }). Fields not
+ // passed keep their old values.
+ export function taskFile(v, { id, title, stage = 'asked', owner, about = null, waiting_on = '', next_step = '', next_step_due = '', at, was = '', by = '', by_id = '', initiative, owner_id, scheduled_for, tagged, refs, done_when }) {
+   at = ISO.test(at || '') ? isoSeconds(at) : at;
+   const old = (v.tasks || []).find((t) => t.id === id) || null;
++  if (next_step_due && next_step_due !== old?.next_step_due && !Number.isFinite(taskDueEnd(next_step_due))) {
++    throw new Error('next_step_due must be a real calendar day (yyyy-mm-dd)');
++  }
+   const keep = (x, k) => (x === undefined ? old?.[k] : x || undefined);
+   const ini = keep(initiative, 'initiative'), oid = keep(owner_id, 'owner_id'), when = keep(scheduled_for, 'scheduled_for'), tg = tagged === undefined ? old?.tagged : tagged, rf = refs === undefined ? old?.refs : refs;
+   // done_when (nextForYou's finish): kept from the old record unless given; null clears it (cl-1.crm.pm, 1 Dec 2026: a move
