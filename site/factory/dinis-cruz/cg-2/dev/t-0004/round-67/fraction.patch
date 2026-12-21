@@ -1,0 +1,11 @@
+--- a/crm/model/crm.mjs
++++ b/crm/model/crm.mjs
+@@ -2130,7 +2130,7 @@
+ // The task board: open tasks first, in stage order, overdue first within a stage.
+ export function taskBoard(v, now) {
+   const order = new Map(TASK_STAGES.map((s, i) => [s.id, i]));
+-  return (v.tasks || []).map((t) => ({ ...t, open: !TASK_DONE.has(t.stage), overdue: !!(t.next_step_due && !TASK_DONE.has(t.stage) && Date.parse(t.next_step_due + 'T23:59:59Z') < now) }))
++  return (v.tasks || []).map((t) => ({ ...t, open: !TASK_DONE.has(t.stage), overdue: !!(t.next_step_due && !TASK_DONE.has(t.stage) && Date.parse(t.next_step_due + 'T23:59:59.999Z') < now) }))
+     .sort((a, b) => (b.open - a.open) || (order.get(a.stage) - order.get(b.stage)) || (b.overdue - a.overdue) || String(a.next_step_due || '9').localeCompare(String(b.next_step_due || '9')) || a.id.localeCompare(b.id));
+ }
+ function answerTaskFiles(v, d, { option, note, by, at, source }) {

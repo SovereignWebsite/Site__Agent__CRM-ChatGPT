@@ -1,0 +1,57 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -572,6 +572,7 @@
+     Number.isFinite(CRM.taskDueEnd(stamp.slice(0, 10))) && Number.isFinite(Date.parse(stamp));
+ }
+ let taskClockOK = true;
++let manifestSeen = false;
+ const clockWarning = 'Deadline status unavailable. Check the synthetic snapshot time and time zone, then refresh.';
+ 
+ // A next-step deadline is a calendar date. Keep it independent of the reader's time zone.
+@@ -886,10 +887,17 @@
+     listing = Object.keys(files).map((path) => ({ path, size: files[path].length }));
+   }
+   if (trigger && !trigger.isConnected) return false;
++  if (hasSg() && listing.some(f => f.path === 'manifest.json')) manifestSeen = true;
+   let issues = hasSg() ? taskReadIssues(listing, files) : 0;
+   const records = Object.entries(files).filter(([path, t]) => t != null && !taskAttachment(path));
+   const withoutTasks = () => CRM.readVault(Object.fromEntries(records.filter(([path]) => !taskFile(path))));
+   let model = issues ? withoutTasks() : CRM.readVault(Object.fromEntries(records));
++  // A lost manifest must not replace the routing, owner or snapshot clock
++  // with defaults. A legacy first open may have no manifest at all.
++  if (hasSg() && manifestSeen &&
++      (!model.manifest || typeof model.manifest !== 'object' || Array.isArray(model.manifest))) {
++    throw new Error('Could not read the vault manifest');
++  }
+   if (hasSg() && !issues) {
+     issues = model.tasks.filter(t => CRM.checkTask(model, t).length).length;
+     if (issues) model = withoutTasks();
+@@ -1021,7 +1029,27 @@
+   });
+ })();
+ // ---------- end of the Ask panel ----------
+-start().catch((e) => { document.getElementById('main').replaceChildren(h('div', { class: 'msg bad' }, 'Could not read the vault: ' + (e && e.message || e))); setSub(''); ready(); });
++async function openVault(retry) {
++  const ask = document.getElementById('ask-toggle');
++  ask.disabled = true;
++  if (retry) retry.disabled = true;
++  try {
++    await start();
++    ask.disabled = false;
++    if (retry && document.activeElement === document.body) ask.focus();
++  } catch {
++    pauseTasks();
++    ask.disabled = true;
++    const button = h('button', { type: 'button' }, 'Retry opening vault');
++    button.addEventListener('click', () => openVault(button));
++    document.getElementById('main').replaceChildren(
++      h('div', { class: 'msg bad', role: 'alert' }, 'Could not read the vault. '), button);
++    setSub('');
++    if (retry && document.activeElement === document.body) button.focus();
++    ready();
++  }
++}
++openVault();
+ </script>
+ </body>
+ </html>
