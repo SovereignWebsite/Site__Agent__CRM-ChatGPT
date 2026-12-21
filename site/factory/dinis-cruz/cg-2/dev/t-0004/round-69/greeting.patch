@@ -1,0 +1,25 @@
+--- a/crm/llm/agent.mjs
++++ b/crm/llm/agent.mjs
+@@ -88,5 +88,5 @@
+   const add = (e) => { const ev = { at: stamp(), turn: turns, ...e }; log.push(ev); return ev; };
+ 
+-  async function turn(question, { signal, onEvent } = {}) {
++  async function turn(question, { signal, onEvent, readOnly = false } = {}) {
+     const emit = (e) => { const ev = add(e); onEvent?.(ev); return ev; };
+     const q = String(question ?? '').trim();
+@@ -99,5 +99,5 @@
+     // not reset the session log, stop state, conversation or spend limits.
+     const context = turnContext ? turnContext() : { tools: initialTools, person };
+-    const { tools } = context;
++    const tools = readOnly ? context.tools.filter(t => t.kind === 'read') : context.tools;
+     const system = agentSystemPrompt(tools, { person: context.person });
+     turns++;
+--- a/crm/llm/panel.mjs
++++ b/crm/llm/panel.mjs
+@@ -255,5 +255,5 @@
+     controller = new AbortController(); busy(); if (!greeting) q.value = '';
+     try {
+-      const r = await agentInstance.turn(question, { signal: controller.signal, onEvent: (e) => {
++      const r = await agentInstance.turn(question, { readOnly: greeting, signal: controller.signal, onEvent: (e) => {
+         events.push(e);
+         if (e.type === 'question' || e.type === 'answer') return;

@@ -1,0 +1,26 @@
+--- a/midnight.mjs
++++ b/midnight.mjs
+@@ -13,9 +13,10 @@
+ const fixtures=JSON.parse(pinned('data.json','bd38e6ffcf5357bf')).files
+ const tasks=Object.fromEntries(Object.entries(fixtures).filter(([p])=>p.startsWith('crm/tasks/')))
+ const pins={
++  target:['9e9e8890937d8b16','b59bd62cc83f89a8','41a57286a5a54269'],
++  limited:['1bc0b99bb7b29222','96edb21aabceef36','1d987fdc10f21c34'],
+   shortcut:['d088d6ae0a1d2c2f','02699df6f46d79a1','c4ec1322014d8d16'],
+-  both:['0e1c35c7cf2e42ca','2af797a57e48930d','82bf0cb05024acc8'],
+-  target:['9e9e8890937d8b16','b59bd62cc83f89a8','41a57286a5a54269']
++  both:['781409508c461c7e','1d6e1d255b179745','1d987fdc10f21c34'],
+ }
+ const build=process.argv[2]||'target'
+ const [page,script,css]=pins[build]
+@@ -362,8 +363,8 @@
+     const retry=()=>cold.all('button').find(b=>b.textContent==='Retry opening vault')
+     for(const mode of ['lost','blank','array','syntax','reject']){
+       const old=retry()
+-      assert.equal(old.classList.contains('vault-retry'),build==='target')
+-      if(build==='target'){
++      assert.equal(old.classList.contains('vault-retry'),build!=='shortcut')
++      if(build!=='shortcut'){
+         const styles=name==='linked'?pinned(root+'crm-ui/app.css',css):
+           pinned(root+'crm-ui/index.html',page).split('<style>')[1].split('</style>')[0]
+         assert.match(styles,/\.vault-retry,\.task-head button,\.task-list summary\{min-height:44px/)

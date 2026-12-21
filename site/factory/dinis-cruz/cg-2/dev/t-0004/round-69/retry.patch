@@ -1,0 +1,32 @@
+--- a/browser-retry.cjs
++++ b/browser-retry.cjs
+@@ -1,7 +1,6 @@
+ // Run from the disposable directory after building target/vov.
+ // Uses the existing inline viewer and its linked loader. No hosted calls.
+ const assert = require('node:assert/strict');
+-const { chromium } = require('playwright');
+ const { readFileSync } = require('node:fs');
+ const { resolve } = require('node:path');
+ const { pathToFileURL } = require('node:url');
+@@ -13,14 +12,18 @@
+ }
+ const root = 'target/vov/';
+ const ui = root + 'crm-ui/';
+-const fixture = JSON.parse(read('team/data.json','bd38e6ffcf5357bf')).files;
+-const tasks = Object.fromEntries(Object.entries(fixture).filter(([p])=>p.startsWith('crm/tasks/')));
+-assert.equal(Object.keys(tasks).length, 2);
++const tasks = require('./retry-fixture.cjs')();
+ const css = read(ui + 'app.css', '41a57286a5a54269');
+ const js = read(ui + 'app.js', 'b59bd62cc83f89a8');
+ read(root + 'loader/index.html','0409f435dba4d16d');
+ read(ui + 'index.html','9e9e8890937d8b16');
+ 
++if (process.argv.includes('--check-inputs')) {
++  console.log('PASS pinned round 68 viewer, loader, CSS, JS and task pair');
++  process.exit(0);
++}
++const { chromium } = require('playwright');
++
+ async function session(browser, width, height, linked) {
+   const p = await browser.newPage({viewport:{width,height},colorScheme:width===390?'dark':'light'});
+   const tag = width + (linked ? ' linked' : ' direct');
