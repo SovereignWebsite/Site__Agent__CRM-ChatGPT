@@ -1,0 +1,32 @@
+--- a/crm/llm/panel.mjs
++++ b/crm/llm/panel.mjs
+@@ -280,7 +280,16 @@
+     const box = el('div', { class: 'ask-proposal' }, el('p', { class: 'small' }, el('strong', {}, 'Proposed, not done: '), p.path ? `a change to ${p.path}` : 'a change'), el('pre', { class: 'ask-context' }, p.words || ''));
+     const result = el('p', { class: 'small' });
+     const signal = agent.proposalSignal?.(p);
++    // Keep Escape inside the drawer before disabling a focused task action.
++    // Do not reclaim focus on asynchronous completion.
++    function taskResult(button, text) {
++      if (!signal || p.kind !== 'task' || doc.activeElement !== button) return;
++      result.textContent = text;
++      result.setAttribute('tabindex', '-1');
++      result.focus();
++    }
+     const confirm = el('button', { type: 'button', class: 'small ask-confirm', onclick: async () => {
++      taskResult(confirm, 'Preparing task text…');
+       confirm.disabled = true; later.disabled = true;
+       try {
+         const r = agent.onConfirm ? await agent.onConfirm(p) : null;
+@@ -291,7 +300,11 @@
+         else result.textContent = 'Not written.';
+       } catch (e) { result.textContent = 'Not written: ' + e.message; }
+     } }, 'Confirm');
+-    const later = el('button', { type: 'button', class: 'quiet small', onclick: () => { confirm.disabled = true; later.disabled = true; result.textContent = 'Left as it was.'; } }, 'Not now');
++    const later = el('button', { type: 'button', class: 'quiet small', onclick: () => {
++      result.textContent = 'Left as it was.';
++      taskResult(later, result.textContent);
++      confirm.disabled = true; later.disabled = true;
++    } }, 'Not now');
+     box.append(el('div', { class: 'ask-buttons' }, confirm, later), result);
+     if (signal) {
+       const expire = () => {

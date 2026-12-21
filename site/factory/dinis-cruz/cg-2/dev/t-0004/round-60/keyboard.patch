@@ -1,0 +1,126 @@
+--- a/walk.mjs
++++ b/walk.mjs
+@@ -3,7 +3,7 @@
+ import {runInNewContext} from 'node:vm'
+ import {readFileSync,existsSync} from 'node:fs'
+ import {createHash} from 'node:crypto'
+-const pins={branch:['340c95ea938f9533','bee20514e09ec842'],study:['c431a9d4439eea87','fd554bcac2ce3f6d'],combined:['27b1e9f9c330719d','0ad07b969ce0c88d'],focus:['aac79162ef2a424d','fbf68e4374d4c091']}
++const pins={branch:['340c95ea938f9533','bee20514e09ec842'],study:['c431a9d4439eea87','fd554bcac2ce3f6d'],combined:['27b1e9f9c330719d','0ad07b969ce0c88d'],focus:['aac79162ef2a424d','fbf68e4374d4c091'],keyboard:['2716cafae82d6b37','fbf68e4374d4c091']}
+ function pinned(path,prefix){
+   const s=readFileSync(path,'utf8')
+   assert.ok(createHash('sha256').update(s).digest('hex').startsWith(prefix),path)
+@@ -109,11 +109,12 @@
+     await tick()
+     return card?.querySelector('.ask-copy')?.textContent??null
+   }
+-  function escape(){
++  function escape(closed=true){
+     const event=new CustomEvent('keydown',{bubbles:true,cancelable:true})
+     event.key='Escape'
+     document.activeElement.dispatchEvent(event)
+-    assert.ok(first('#ask').hidden)
++    assert.equal(first('#ask').hidden,closed)
++    if(!closed)return
+     assert.ok(document.activeElement===first('#ask-toggle'))
+   }
+   return {refresh,ask,confirm,status,rows,all,first,escape,
+@@ -722,3 +723,88 @@
+   }
+   console.log(build,linked?'linked':'direct','copy offered for',offered.join(', '))
+ }
++
++// Use the actual task buttons and drawer listener. LinkeDOM models a focus
++// drop when a focused action becomes disabled (see activeElement above).
++pins.counts=['4cba9243ca679bc5','098c14a72cc24dee']
++pins.isolated=['12667129712ff51b','70ed06269a562f35']
++for(const build of ['dev','counts','isolated','keyboard'])for(const linked of [false,true]){
++  const fixed=build==='isolated'||build==='keyboard'
++  const guarded=build==='keyboard'
++  const result={closed:0,dismissed:0,conflictsBlocked:0,stable:0,otherFocus:0}
++  for(const action of ['stable','board','crm','dismiss','second','away','expire']){
++    const local=structuredClone(files)
++    const app=await open(build,linked,local)
++    const {first,focus,rows,all,lists}=app
++    const release=app.hold('board/tasks/',true)
++    first('.task-head button').click()
++    await tick()
++    assert.equal(lists.at(-1),'board/tasks/')
++    release()
++    await tick()
++    assert.match(app.status(),/^Task total unavailable/)
++    assert.equal(rows(),0)
++    await app.refresh()
++    first('#ask-toggle').click()
++    await tick()
++    const draft=await app.ask()
++    assert.ok(draft)
++    const card=draft.closest('.ask-proposal')
++    const collision=action==='board'||action==='crm'
++    if(collision){
++      const prefix=action+'/tasks/'
++      const id='org-task0001'
++      app.tree.get(prefix).push({name:id+'.json'})
++      local[prefix+id+'.json']={...local['board/tasks/t-0043.json'],id,title:'Reserved during review'}
++    }
++    const dismiss=action==='dismiss'
++    const button=dismiss?draft.nextElementSibling:draft
++    if(dismiss)assert.match(button.textContent,/^(Not now|Dismiss)$/)
++    const snapshot=JSON.stringify(local)
++    const calls=lists.length
++    if(action==='expire'){
++      draft.focus()
++      await app.refresh()
++      if(build==='dev'){
++        assert.ok(focus()===first('.task-head button'))
++        app.escape(false)
++        continue
++      }
++      assert.ok(focus()===card.querySelector('.ask-earlier'))
++      app.escape()
++      continue
++    }
++    const elsewhere=action==='second'||action==='away'
++    const other=elsewhere?await app.ask():null
++    if(elsewhere)assert.ok(other&&other!==draft)
++    // Invoke without moving focus, or move it before the promise resolves.
++    if(action==='second')other.focus()
++    else button.focus()
++    button.click()
++    if(action==='away')other.focus()
++    await tick()
++    await tick()
++    assert.equal(JSON.stringify(local),snapshot)
++    const copies=all('.ask-copy')
++    const blocked=collision&&guarded
++    assert.equal(copies.length,dismiss||blocked?0:1)
++    if(dismiss)assert.equal(lists.length,calls)
++    if(collision&&!copies.length)result.conflictsBlocked++
++    if(action==='stable')result.stable++
++    if(elsewhere){
++      assert.ok(focus()===other)
++      app.escape()
++      result.otherFocus++
++      continue
++    }
++    if(fixed){
++      assert.ok(card.contains(focus()))
++      assert.equal(focus().getAttribute('tabindex'),'-1')
++      assert.ok(focus().textContent.trim())
++      if(blocked)assert.ok(focus().matches('.ask-earlier'))
++    }else assert.equal(focus().tagName,'BODY')
++    app.escape(fixed)
++    if(first('#ask').hidden)result[dismiss?'dismissed':'closed']++
++  }
++  console.log(build,linked?'linked':'direct',JSON.stringify(result))
++}
+--- a/record.mjs
++++ b/record.mjs
+@@ -3,7 +3,7 @@
+ import {runInNewContext} from 'node:vm'
+ import {readFileSync,existsSync} from 'node:fs'
+ import {createHash} from 'node:crypto'
+-const pins={branch:['340c95ea938f9533','bee20514e09ec842'],study:['c431a9d4439eea87','fd554bcac2ce3f6d'],combined:['27b1e9f9c330719d','0ad07b969ce0c88d'],focus:['aac79162ef2a424d','fbf68e4374d4c091']}
++const pins={branch:['340c95ea938f9533','bee20514e09ec842'],study:['c431a9d4439eea87','fd554bcac2ce3f6d'],combined:['27b1e9f9c330719d','0ad07b969ce0c88d'],focus:['aac79162ef2a424d','fbf68e4374d4c091'],keyboard:['2716cafae82d6b37','fbf68e4374d4c091']}
+ function pinned(path,prefix){
+   const s=readFileSync(path,'utf8')
+   assert.ok(createHash('sha256').update(s).digest('hex').startsWith(prefix),path)
