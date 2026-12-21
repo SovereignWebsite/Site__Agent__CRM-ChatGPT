@@ -1,0 +1,40 @@
+--- a/walk.mjs
++++ b/walk.mjs
+@@ -3,7 +3,7 @@
+ import {runInNewContext} from 'node:vm'
+ import {readFileSync,existsSync} from 'node:fs'
+ import {createHash} from 'node:crypto'
+-const pins={branch:['340c95ea938f9533','bee20514e09ec842'],study:['c431a9d4439eea87','fd554bcac2ce3f6d'],combined:['27b1e9f9c330719d','0ad07b969ce0c88d'],focus:['aac79162ef2a424d','fbf68e4374d4c091'],keyboard:['2716cafae82d6b37','fbf68e4374d4c091'],candidate:['c2fe65e335431098','520e69016ca18238'],dismissal:['3b9e325148ad7adf','63076026886fd624']}
++const pins={branch:['340c95ea938f9533','bee20514e09ec842'],study:['c431a9d4439eea87','fd554bcac2ce3f6d'],combined:['27b1e9f9c330719d','0ad07b969ce0c88d'],focus:['aac79162ef2a424d','fbf68e4374d4c091'],keyboard:['2716cafae82d6b37','fbf68e4374d4c091'],latest14:['a52126518807926c','bcf4626028f37517'],anchored:['50801aa73444e59f','8d8806f5daa57876']}
+ function pinned(path,prefix){
+   const s=readFileSync(path,'utf8')
+   assert.ok(createHash('sha256').update(s).digest('hex').startsWith(prefix),path)
+@@ -811,7 +811,7 @@
+ 
+ // Dismiss one draft while the other is still checking a folder. Verify both
+ // card orders, including when the other check invalidates the task snapshot.
+-for(const build of ['keyboard','candidate','dismissal'])for(const linked of [false,true]){
++for(const build of ['keyboard','latest14','anchored'])for(const linked of [false,true]){
+   const revised=build!=='keyboard'
+   const totals={preserved:0,expired:0,shown:0,blocked:0,cancelled:0}
+   for(const index of [0,1])for(const mode of [
+--- a/record.mjs
++++ b/record.mjs
+@@ -3,7 +3,7 @@
+ import {runInNewContext} from 'node:vm'
+ import {readFileSync,existsSync} from 'node:fs'
+ import {createHash} from 'node:crypto'
+-const pins={branch:['340c95ea938f9533','bee20514e09ec842'],study:['c431a9d4439eea87','fd554bcac2ce3f6d'],combined:['27b1e9f9c330719d','0ad07b969ce0c88d'],focus:['aac79162ef2a424d','fbf68e4374d4c091'],keyboard:['2716cafae82d6b37','fbf68e4374d4c091'],candidate:['c2fe65e335431098','520e69016ca18238'],dismissal:['3b9e325148ad7adf','63076026886fd624']}
++const pins={branch:['340c95ea938f9533','bee20514e09ec842'],study:['c431a9d4439eea87','fd554bcac2ce3f6d'],combined:['27b1e9f9c330719d','0ad07b969ce0c88d'],focus:['aac79162ef2a424d','fbf68e4374d4c091'],keyboard:['2716cafae82d6b37','fbf68e4374d4c091'],latest14:['a52126518807926c','bcf4626028f37517'],anchored:['50801aa73444e59f','8d8806f5daa57876']}
+ function pinned(path,prefix){
+   const s=readFileSync(path,'utf8')
+   assert.ok(createHash('sha256').update(s).digest('hex').startsWith(prefix),path)
+@@ -153,7 +153,7 @@
+   const file=join(root,path)
+   const read=()=>JSON.parse(readFileSync(file,'utf8'))
+   const reopen=()=>crm.readVault({[path]:readFileSync(file,'utf8')})
+-  const preserves=!['branch','candidate'].includes(build)
++  const preserves=!['branch','latest14'].includes(build)
+   const writer=preserves?patched:crm
+   try{
+     mkdirSync(dirname(file),{recursive:true})

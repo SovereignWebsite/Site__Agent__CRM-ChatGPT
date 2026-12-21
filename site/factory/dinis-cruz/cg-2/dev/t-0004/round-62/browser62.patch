@@ -1,0 +1,84 @@
+--- a/crm/tests/browser-vault-task-snapshot.cjs
++++ b/crm/tests/browser-vault-task-snapshot.cjs
+@@ -18,6 +18,9 @@
+     vfs: {
+       async list(prefix) {
+         calls.push(prefix);
++        if (prefix === folder.path && window.releases) {
++          await new Promise(resolve => window.releases.push(resolve));
++        }
+         if (prefix === folder.path && window.gate) {
+           window.waiting = true;
+           await window.gate;
+@@ -43,7 +46,7 @@
+     llm: {
+       models: async () => [], available: async () => ({ ok: true }),
+       chat: async () => {
+-        const content = drafting ? { tool: 'draft_board_item', args: { title: window.secondDraft ? 'Review the venue' : 'Review dates', owner: 'Dev' }, why: 'Review' }
++        const content = drafting ? { tool: 'draft_board_item', args: { title: window.nextTitle || (window.secondDraft ? 'Review the venue' : 'Review dates'), owner: 'Dev' }, why: 'Review' }
+           : { answer: 'Finished' };
+         drafting = !drafting;
+         return { content: JSON.stringify(content) };
+@@ -71,6 +74,53 @@
+   const status = p.locator('#task-status');
+   assert.match(await status.innerText(), /1 open task.*open copy/s);
+   assert.deepEqual(await p.evaluate(() => calls), ['', 'crm/tasks/']);
++  if (mode === 'triple' || mode === 'triple-reverse') {
++    await set('base');
++    await refresh();
++    await ask();
++    const cards = p.locator('.ask-proposal');
++    for (const [i, title] of [[1, 'Review the venue'], [2, 'Check the route']]) {
++      await p.evaluate(value => { window.nextTitle = value; }, title);
++      await p.fill('#ask-q', title);
++      await key('#ask-go');
++      await cards.nth(i).locator('.ask-confirm:enabled').waitFor();
++    }
++    // Hold the two independent folder requests. Each has already read root.
++    await p.evaluate(() => { window.releases = []; });
++    for (const i of [0, 1]) {
++      await cards.nth(i).locator('.ask-confirm').press('Enter');
++      await p.waitForFunction(n => window.releases.length === n, i + 1);
++    }
++    const decision = cards.nth(2).locator('.ask-result');
++    await cards.nth(2).locator('.ask-confirm + button').press('Enter');
++    assert.match(await decision.innerText(), /Draft 3 dismissed.*Check the route/s);
++    const visible = () => decision.evaluate(el => {
++      const box = el.getBoundingClientRect(), drawer = document.querySelector('#ask').getBoundingClientRect();
++      return el === document.activeElement && box.top >= drawer.top && box.bottom <= drawer.bottom;
++    });
++    await decision.evaluate(el => el.scrollIntoView({ block: 'center' }));
++    assert.ok(await visible());
++    const first = mode === 'triple' ? 0 : 1;
++    await p.evaluate(i => window.releases[i](), first);
++    await cards.nth(first).locator('.ask-copy').waitFor();
++    assert.equal(await p.locator('.ask-copy').count(), 1);
++    assert.ok(await visible(), 'Draft 3 left view on copy');
++    await p.evaluate(i => {
++      window.mode = 'changed';
++      window.releases[i]();
++      window.releases = null;
++    }, 1 - first);
++    await cards.nth(1 - first).locator('.ask-earlier').waitFor();
++    await p.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))));
++    assert.equal(await p.locator('.ask-copy').count(), 0);
++    assert.equal(await p.locator('.ask-proposal .ask-earlier').count(), 2);
++    assert.match(await status.innerText(), /unavailable/);
++    assert.ok(await visible(), 'Draft 3 left view on expiry');
++    await p.keyboard.press('Escape');
++    assert.ok(await p.evaluate(() => document.querySelector('#ask').hidden &&
++      document.activeElement === document.querySelector('#ask-toggle')));
++    return;
++  }
+   if (mode.startsWith('pair')) {
+     await set('wrong');
+     await refresh();
+@@ -202,7 +252,7 @@
+   const browser = await chromium.launch();
+   try {
+     for (const width of [390, 1366, 320]) {
+-      for (const mode of ['plain', 'changed', 'lost', 'wrong', 'file', 'dismiss', 'escape', 'pair', 'pair-changed', 'pair-reverse', 'pair-away']) {
++      for (const mode of ['plain', 'changed', 'lost', 'wrong', 'file', 'dismiss', 'escape', 'pair', 'pair-changed', 'pair-reverse', 'pair-away', 'triple', 'triple-reverse']) {
+         const p = await browser.newPage({ viewport: { width, height: 844 } });
+         p.setDefaultTimeout(6000);
+         const errors = [];

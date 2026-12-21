@@ -1,0 +1,64 @@
+--- a/crm/llm/panel.mjs
++++ b/crm/llm/panel.mjs
+@@ -486,6 +486,19 @@
+     if (e.type === 'tool' && typeof e.result === 'string') li.append(el('details', { class: 'ask-sent' }, el('summary', {}, 'What went to the model'), el('pre', { class: 'ask-context' }, e.result)));
+     return li;
+   }
++  // A copy can grow a card. Expiry can shrink several, including a
++  // previously shown copy. Respect native scrolling and the reader's focus.
++  function watchDismissal() {
++    const active = doc.activeElement;
++    if (panel.hidden || !active?.matches('.is-dismissed .ask-result') || !panel.contains(active)) return;
++    const before = active.getBoundingClientRect(), drawer = panel.getBoundingClientRect();
++    if (before.top < drawer.top || before.bottom > drawer.bottom) return;
++    return () => {
++      if (panel.hidden || doc.activeElement !== active || !panel.contains(active)) return;
++      const after = active.getBoundingClientRect();
++      if (after.bottom > drawer.bottom || after.top < drawer.top) panel.scrollTop += after.top - before.top;
++    };
++  }
+   // Only task drafts with a copy signal promise a read-only action.
+   // Other hosts keep their own confirmation behaviour.
+   function proposalBlock(p, args) {
+@@ -561,12 +574,7 @@
+       try {
+         const r = check ? await agent.checkTaskCopy(p, check.options) : await agent.onConfirm?.(p);
+         if (dismissed()) return;
+-        // A delayed copy can push a later dismissal out of the drawer.
+-        // Only anchor a decision the reader still has in view.
+-        const active = doc.activeElement;
+-        const anchor = signal && r?.copy && active?.matches('.is-dismissed .ask-result') && panel.contains(active);
+-        const before = anchor && active.getBoundingClientRect();
+-        const drawer = anchor && panel.getBoundingClientRect();
++        const restore = signal && r?.copy && watchDismissal();
+         check?.abort();
+         if (r?.done) result.textContent = r.message || 'Done: written to the vault.';
+         else if (r?.message) result.textContent = r.message;
+@@ -594,10 +602,7 @@
+             copy.setAttribute('aria-describedby', result.id);
+           }
+           if (doc.activeElement === result) result.scrollIntoView?.({ block: 'center' });
+-          else if (anchor && doc.activeElement === active && before.top >= drawer.top && before.bottom <= drawer.bottom) {
+-            const after = active.getBoundingClientRect();
+-            if (after.bottom > drawer.bottom || after.top < drawer.top) panel.scrollTop += after.top - before.top;
+-          }
++          else if (restore) restore();
+         }
+         else if (r?.copy) { result.textContent = 'Not written: this vault does not allow writes from the panel yet. Copy this and add it yourself:'; box.append(el('pre', { class: 'ask-context ask-copy' }, r.copy)); }
+         else result.textContent = 'Not written.';
+@@ -632,6 +637,7 @@
+     box.append(el('div', { class: 'ask-buttons' }, confirm, later), result);
+     if (signal) {
+       expire = () => {
++        const restore = watchDismissal();
+         // Keep Escape working when a refresh removes the focused card or review list.
+         // Leave focus alone if the reader has already moved elsewhere.
+         const inCard = box.contains(doc.activeElement);
+@@ -650,6 +656,7 @@
+         if (recovery) box.append(el('button', { type: 'button', class: 'ask-review-tasks',
+           onclick: recovery.review }, 'Go to Refresh tasks'));
+         if (!panel.hidden && (inCard || inReview)) (inReview ? q : notice).focus();
++        else restore?.();
+       };
+       if (signal.aborted) expire();
+       else signal.addEventListener('abort', expire, { once: true });
