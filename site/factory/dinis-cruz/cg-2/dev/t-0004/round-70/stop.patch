@@ -1,0 +1,59 @@
+--- a/crm/llm/agent.mjs
++++ b/crm/llm/agent.mjs
+@@ -111,11 +111,17 @@
+       return { answer: text, event: ev, calls, usd, turns };
+     };
++    // A provider can finish after Stop. Keep its accounting, discard the reply and skip history.
++    const cancelled = () => ({
++      answer: 'Stopped.', event: emit({ type: 'answer', text: 'Stopped.', stoppedBy: 'user' }), calls, usd, turns,
++    });
+     for (let step = 0; step <= L.callsPerTurn + 1; step++) {
++      if (signal?.aborted) return cancelled();
+       if (usd >= L.usd) { emit({ type: 'limit', what: 'spend', limit: L.usd, spent: usd }); return finish(`Stopped: the spend limit for this session ($${L.usd.toFixed(2)}) is reached.`, { stoppedBy: 'spend' }); }
+       let res;
+       try { res = await provider.chat({ messages, signal }); }
+-      catch (e) { emit({ type: 'error', code: e.code || e.name || 'EPROTO', message: e.message }); throw e; }
++      catch (e) { if (signal?.aborted) return cancelled(); emit({ type: 'error', code: e.code || e.name || 'EPROTO', message: e.message }); throw e; }
+       if (typeof res?.cost?.usd === 'number') usd += res.cost.usd; else unknownCost++;
+       emit({ type: 'model', model: res?.model || '', cost: res?.cost || null, usage: res?.usage || null, chars: String(res?.content ?? '').length });
++      if (signal?.aborted) return cancelled();
+       const r = parseReply(res?.content);
+       messages.push({ role: 'assistant', content: String(res?.content ?? '') });
+@@ -141,4 +147,5 @@
+       try { out = await tool.run(r.args, { signal }); }
+       catch (e) { out = `The tool failed: ${e.message}`; }
++      if (signal?.aborted) return cancelled();
+       if (tool.kind === 'act') {
+         const proposal = out && typeof out === 'object' ? out.proposal : null;
+--- a/crm/llm/panel.mjs
++++ b/crm/llm/panel.mjs
+@@ -58,5 +58,9 @@
+   const q = el('textarea', { id: 'ask-q', rows: '3', placeholder: 'Ask about this page, for example: summarise this, or what should I do next?', 'aria-label': 'Your question' });
+   const go = el('button', { type: 'submit', id: 'ask-go' }, 'Ask');
+-  const stop = el('button', { type: 'button', class: 'quiet', id: 'ask-stop', hidden: true, onclick: () => controller?.abort() }, 'Stop');
++  const stop = el('button', { type: 'button', class: 'quiet', id: 'ask-stop', hidden: true, onclick: () => {
++    if (!controller || controller.signal.aborted) return;
++    controller.abort();
++    waiting.textContent = 'Stopping. The current request may still incur a charge. You can edit your next question.';
++  } }, 'Stop');
+   const answers = el('ol', { class: 'ask-answers', id: 'ask-answers', 'aria-live': 'polite', 'aria-label': 'Answers' }); // a screen reader hears each answer arrive (ux gen 3); a list keeps its own role (axe: role=log is not allowed on ol)
+   const total = el('p', { class: 'small muted', id: 'ask-total' });
+@@ -245,6 +249,8 @@
+     answers.append(item);
+     controller = new AbortController(); busy(); q.value = '';
++    const { signal } = controller;
+     try {
+-      const res = await ask({ provider, view, question, history, book, signal: controller.signal, onDelta: (t) => { text.textContent = t; } });
++      const res = await ask({ provider, view, question, history, book, signal, onDelta: (t) => { if (!signal.aborted) text.textContent = t; } });
++      signal.throwIfAborted();
+       text.textContent = res.content || '(The model gave no answer.)';
+       label.textContent = res.label;
+@@ -289,4 +295,8 @@
+       book.add({ at: new Date().toISOString(), provider: provider.id, model: models.join(', '), cost, agent: true });
+       label.textContent = `Written by a model with tools: ${models.join(', ') || 'unknown model'} via ${provider.label}, ${when}, ${calls} model call${calls === 1 ? '' : 's'}, ${formatCost(cost)}`;
++      if (r.event?.stoppedBy === 'user') {
++        label.textContent = 'Stopped by you. ' + formatCost(cost);
++        return;
++      }
+       item.append(el('div', { class: 'ask-buttons' },
+         el('button', { type: 'button', class: 'quiet small', onclick: () => speak(r.answer) }, 'Read aloud'),

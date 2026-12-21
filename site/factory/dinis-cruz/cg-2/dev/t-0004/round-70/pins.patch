@@ -1,0 +1,50 @@
+--- a/hello.mjs
++++ b/hello.mjs
+@@ -13,9 +13,10 @@
+ import fixture from './retry-fixture.cjs'
+ const tasks=fixture()
+ const pins={
+-  limited:['1bc0b99bb7b29222','96edb21aabceef36','1d987fdc10f21c34'],
+-  greeting:['3d2bdde98490d7e8','6f654440de15fd0f','578b82dc9cf9fdba'],
+-  both:['781409508c461c7e','1d6e1d255b179745','1d987fdc10f21c34'],
++  stopped:['73621384ab82d4e3','12728f494718a3ea','1d987fdc10f21c34'],
++  limited:['4b9865b81d1d7e5d', '2334ccc2e707453d', '1d987fdc10f21c34'],
++  greeting:['916b431675f41e16', '4ae91d63b9366a8f', '578b82dc9cf9fdba'],
++  both:['6456b175aaf69160', 'ed43c6ec95f9b872', '1d987fdc10f21c34'],
+ }
+ const build=process.argv[2]||'greeting'
+ const [page,script,css]=pins[build]
+@@ -94,7 +95,7 @@
+       await tick()
+       assert.equal(messages.length,1)
+       assert.match(messages[0][0].content,/crm_summary/)
+-      assert.equal(messages[0][0].content.includes('draft_board_item'),build!=='limited')
++      assert.equal(messages[0][0].content.includes('draft_board_item'),!['limited','stopped'].includes(build))
+       assert.ok(hello.hidden && one('#ask-agent').checked)
+       assert.equal(document.activeElement.id,'ask-agent')
+       assert.equal(one('.ask-q').textContent,'You chose “Say hello”')
+@@ -146,7 +147,7 @@
+     if(mode==='recovered'||mode==='changed')await app.refresh('changed',3)
+     if(mode==='one'||mode==='both')await app.refresh(mode,0)
+     const proposals=await app.finish()
+-    assert.equal(proposals,Number(mode==='volunteer' && build!=='limited'))
++    assert.equal(proposals,Number(mode==='volunteer' && !['limited','stopped'].includes(build)))
+     assert.equal(app.messages.length,mode==='summary'?2:3)
+     assert.match(JSON.parse(app.messages[1].at(-1).content).result,/Sample holds made-up data/)
+     assert.equal(app.one('.ask-text').textContent,'Finished')
+--- a/midnight.mjs
++++ b/midnight.mjs
+@@ -13,10 +13,11 @@
+ const fixtures=JSON.parse(pinned('data.json','bd38e6ffcf5357bf')).files
+ const tasks=Object.fromEntries(Object.entries(fixtures).filter(([p])=>p.startsWith('crm/tasks/')))
+ const pins={
++  stopped:['73621384ab82d4e3','12728f494718a3ea','1d987fdc10f21c34'],
+   target:['9e9e8890937d8b16','b59bd62cc83f89a8','41a57286a5a54269'],
+-  limited:['1bc0b99bb7b29222','96edb21aabceef36','1d987fdc10f21c34'],
++  limited:['4b9865b81d1d7e5d', '2334ccc2e707453d', '1d987fdc10f21c34'],
+   shortcut:['d088d6ae0a1d2c2f','02699df6f46d79a1','c4ec1322014d8d16'],
+-  both:['781409508c461c7e','1d6e1d255b179745','1d987fdc10f21c34'],
++  both:['6456b175aaf69160', 'ed43c6ec95f9b872', '1d987fdc10f21c34'],
+ }
+ const build=process.argv[2]||'target'
+ const [page,script,css]=pins[build]
