@@ -1,0 +1,150 @@
+--- a/walk.mjs
++++ b/walk.mjs
+@@ -3,7 +3,7 @@
+ import {runInNewContext} from 'node:vm'
+ import {readFileSync,existsSync} from 'node:fs'
+ import {createHash} from 'node:crypto'
+-const pins={branch:['340c95ea938f9533','bee20514e09ec842'],study:['c431a9d4439eea87','fd554bcac2ce3f6d'],combined:['27b1e9f9c330719d','0ad07b969ce0c88d'],focus:['aac79162ef2a424d','fbf68e4374d4c091'],keyboard:['2716cafae82d6b37','fbf68e4374d4c091']}
++const pins={branch:['340c95ea938f9533','bee20514e09ec842'],study:['c431a9d4439eea87','fd554bcac2ce3f6d'],combined:['27b1e9f9c330719d','0ad07b969ce0c88d'],focus:['aac79162ef2a424d','fbf68e4374d4c091'],keyboard:['2716cafae82d6b37','fbf68e4374d4c091'],candidate:['c2fe65e335431098','520e69016ca18238'],dismissal:['3b9e325148ad7adf','63076026886fd624']}
+ function pinned(path,prefix){
+   const s=readFileSync(path,'utf8')
+   assert.ok(createHash('sha256').update(s).digest('hex').startsWith(prefix),path)
+@@ -808,3 +808,118 @@
+   }
+   console.log(build,linked?'linked':'direct',JSON.stringify(result))
+ }
++
++// Dismiss one draft while the other is still checking a folder. Verify both
++// card orders, including when the other check invalidates the task snapshot.
++for(const build of ['keyboard','candidate','dismissal'])for(const linked of [false,true]){
++  const revised=build!=='keyboard'
++  const totals={preserved:0,expired:0,shown:0,blocked:0,cancelled:0}
++  for(const index of [0,1])for(const mode of [
++    'stable','board','crm','lost','advance','read','reject','close','stop','refresh'
++  ]){
++    const local=structuredClone(files)
++    const app=await open(build,linked,local)
++    const {first,focus,lists,reads,tree,rows}=app
++    const folder='board/tasks/'
++    const task=Object.keys(local).find(p=>p.startsWith(folder))
++    const entry=tree.get(folder)[0]
++    entry.blob_id='synthetic-version-a'
++    const retry=app.hold(folder,true)
++    first('.task-head button').click()
++    await tick()
++    assert.equal(lists.at(-1),folder)
++    retry()
++    await tick()
++    assert.match(app.status(),/^Task total unavailable/)
++    await app.refresh()
++    first('#ask-toggle').click()
++    await tick()
++    const titles=['First option','Second option']
++    const buttons=[await app.ask(titles[0]),await app.ask(titles[1])]
++    assert.ok(buttons.every(Boolean))
++    const other=1-index
++    const active=buttons[other]
++    const later=buttons[index].nextElementSibling
++    const card=later.closest('.ask-proposal')
++    const sibling=active.closest('.ask-proposal')
++    const id='org-task000'+(other+1)
++    assert.ok(sibling.textContent.includes(id))
++    if(['board','crm'].includes(mode)){
++      const prefix=mode+'/tasks/'
++      tree.get(prefix).push({name:id+'.json'})
++      local[prefix+id+'.json']={...local[task],id,title:'Taken during review'}
++    }
++    const release=app.hold(folder,mode==='reject')
++    active.focus()
++    active.click()
++    await tick()
++    assert.equal(lists.at(-1),folder)
++    assert.ok(sibling.querySelector('.ask-check-stop'))
++    const count=[lists.length,reads.length]
++    later.focus()
++    later.click()
++    assert.deepEqual([lists.length,reads.length],count)
++    assert.ok(card.contains(focus()))
++    const dismissal=card.textContent
++    assert.match(dismissal,/dismissed.*Nothing was saved/i)
++    if(revised){
++      assert.ok(dismissal.includes('Draft '+(index+1)+' dismissed'))
++      assert.ok(dismissal.includes(titles[index]))
++      assert.doesNotMatch(dismissal,/org-task|Suggested path/)
++      assert.ok(!card.querySelector('button, summary, .ask-copy, .ask-draft-path'))
++    }
++    if(mode==='lost')delete entry.blob_id
++    if(mode==='advance')entry.blob_id='synthetic-version-b'
++    if(mode==='read')delete local[task]
++    if(mode==='stop')sibling.querySelector('.ask-check-stop').click()
++    if(mode==='close')app.escape()
++    if(mode==='refresh')await app.refresh()
++    const before=JSON.stringify(local)
++    release()
++    await tick()
++    await tick()
++    assert.equal(JSON.stringify(local),before)
++    const text=sibling.querySelector('.ask-copy')?.textContent
++    if(mode==='stable'){
++      assert.equal(text.split('\n')[0],'board/tasks/'+id+'.json')
++      assert.equal(JSON.parse(text.slice(text.indexOf('\n')+1)).title,titles[other])
++      totals.shown++
++    }else{
++      assert.equal(text,undefined)
++      if(['stop','close','refresh'].includes(mode))totals.cancelled++
++      else{
++        assert.equal(rows(),0)
++        assert.match(app.status(),/^Task total unavailable/)
++        assert.ok(sibling.querySelector('.ask-earlier'))
++        assert.equal(await app.ask(),null)
++        totals.blocked++
++      }
++    }
++    if(mode!=='close'){
++      assert.ok(card.contains(focus()))
++      app.escape()
++    }
++    assert.ok(focus()===first('#ask-toggle'))
++    if(mode==='read')local[task]=files[task]
++    if(['board','crm'].includes(mode)){
++      tree.get(mode+'/tasks/').pop()
++      delete local[mode+'/tasks/'+id+'.json']
++    }
++    await app.refresh()
++    first('#ask-toggle').click()
++    await tick()
++    assert.equal(rows(),2)
++    assert.equal(app.all('.ask-copy').length,0)
++    assert.ok(sibling.querySelector('.ask-earlier'))
++    if(revised){
++      assert.equal(card.textContent,dismissal)
++      assert.ok(card.isConnected&&card.matches('.is-dismissed'))
++      assert.ok(!card.querySelector('button, .ask-earlier'))
++      totals.preserved++
++    }else{
++      assert.ok(card.querySelector('.ask-earlier'))
++      totals.expired++
++    }
++  }
++  console.log(build,linked?'linked':'direct','paired drafts',JSON.stringify(totals))
++}
+--- a/record.mjs
++++ b/record.mjs
+@@ -3,7 +3,7 @@
+ import {runInNewContext} from 'node:vm'
+ import {readFileSync,existsSync} from 'node:fs'
+ import {createHash} from 'node:crypto'
+-const pins={branch:['340c95ea938f9533','bee20514e09ec842'],study:['c431a9d4439eea87','fd554bcac2ce3f6d'],combined:['27b1e9f9c330719d','0ad07b969ce0c88d'],focus:['aac79162ef2a424d','fbf68e4374d4c091'],keyboard:['2716cafae82d6b37','fbf68e4374d4c091']}
++const pins={branch:['340c95ea938f9533','bee20514e09ec842'],study:['c431a9d4439eea87','fd554bcac2ce3f6d'],combined:['27b1e9f9c330719d','0ad07b969ce0c88d'],focus:['aac79162ef2a424d','fbf68e4374d4c091'],keyboard:['2716cafae82d6b37','fbf68e4374d4c091'],candidate:['c2fe65e335431098','520e69016ca18238'],dismissal:['3b9e325148ad7adf','63076026886fd624']}
+ function pinned(path,prefix){
+   const s=readFileSync(path,'utf8')
+   assert.ok(createHash('sha256').update(s).digest('hex').startsWith(prefix),path)
+@@ -153,7 +153,7 @@
+   const file=join(root,path)
+   const read=()=>JSON.parse(readFileSync(file,'utf8'))
+   const reopen=()=>crm.readVault({[path]:readFileSync(file,'utf8')})
+-  const preserves=build!=='branch'
++  const preserves=!['branch','candidate'].includes(build)
+   const writer=preserves?patched:crm
+   try{
+     mkdirSync(dirname(file),{recursive:true})
