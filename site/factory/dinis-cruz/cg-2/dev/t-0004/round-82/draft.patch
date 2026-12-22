@@ -1,0 +1,93 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -111,11 +111,14 @@
+ .record-counts + .grid .stat{scroll-margin-block:calc(var(--nav-h,0px) + 8px) 8px}
+ .stat:focus-visible,.record-counts:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+-.task-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
++.task-head,.draft-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+ .task-head h2,.task-panel p{margin:0}
+ .task-panel p{margin:8px 0 12px}
+-.task-head button,.task-list summary{min-height:44px;font:600 15px/1.45 system-ui;cursor:pointer;padding:10px 12px}
+-.task-head button{border:1px solid var(--accent);border-radius:8px;color:var(--accent);background:var(--panel)}
++.task-head button,.draft-actions button,.task-list summary{min-height:44px;font:600 15px/1.45 system-ui;cursor:pointer;padding:10px 12px}
++.task-head button,.draft-actions button{border:1px solid var(--accent);border-radius:8px;color:var(--accent);background:var(--panel)}
+ .task-list .msg:not(.warn){background:var(--chip)}
+ .task-list summary{border-top:1px solid var(--line);color:var(--accent)}
++.draft-check textarea{display:block;width:100%;box-sizing:border-box;font:16px/1.4 monospace;padding:8px;color:var(--ink);background:var(--panel);border:1px solid var(--accent);border-radius:6px;margin-top:6px;scroll-margin-block:30vh}
++.draft-check{padding:8px 0}
++.draft-check p:empty{margin:0}
+ .task-panel :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+ .task-panel :is(summary,button){scroll-margin-block:32vh}
+@@ -616,4 +619,64 @@
+ });
+ 
++// Compare the path and JSON text produced by Ask with this copy only.
++function compareDraft(path, source, draft) {
++  const normalize = text => text.replace(/\r\n?/g, '\n').replace(/\n$/, '');
++  const split = draft.indexOf('\n');
++  if (split < 1 || !draft.slice(split + 1).trim()) return 'Include the path on the first line and the task JSON below it.';
++  if (draft.slice(0, split).replace(/\r$/, '') !== path) return 'Different path. Check the original task location.';
++  if (typeof source !== 'string') return 'Source unavailable. Reopen the vault.';
++  return normalize(source) === normalize(draft.slice(split + 1))
++    ? 'Draft text matches this copy. This does not confirm a remote save.'
++    : 'Text differs in this copy. Check the source, including formatting, before taking action.';
++}
++
++function draftCheck(row, path) {
++  const toggle = h('button', { type: 'button', 'aria-expanded': 'false' }, 'Compare a draft');
++  const input = h('textarea', { rows: 4, autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false' });
++  const compare = h('button', { type: 'button' }, 'Compare text');
++  const cancel = h('button', { type: 'button' }, 'Cancel');
++  const form = h('div', { hidden: true },
++    h('label', {}, 'Paste the task path, then the JSON on the next line.', input),
++    h('p', {}, 'Reopen the vault first. This checks the open copy only. Line endings and one final newline are ignored.'),
++    h('div', { class: 'draft-actions' }, compare, cancel));
++  const result = h('p', { role: 'status' });
++  const box = h('div', { class: 'draft-check' }, h('div', { class: 'draft-actions' }, toggle), form, result);
++  // Chromium can focus a control behind the sticky menu when the form closes.
++  function reveal(control, end = control) {
++    const top = control.getBoundingClientRect().top;
++    const edge = document.getElementById('nav').getBoundingClientRect().bottom + 8;
++    const spill = end.getBoundingClientRect().bottom + 8 - innerHeight;
++    if (top < edge) scrollBy(0, top - edge);
++    else if (spill > 0) scrollBy(0, Math.min(spill, top - edge));
++  }
++  box.addEventListener('focusin', e => reveal(e.target));
++  function close() {
++    input.value = '';
++    result.textContent = '';
++    form.hidden = true;
++    toggle.setAttribute('aria-expanded', 'false');
++  }
++  toggle.addEventListener('click', () => {
++    if (!form.hidden) return close();
++    result.textContent = '';
++    form.hidden = false;
++    toggle.setAttribute('aria-expanded', 'true');
++    input.focus();
++  });
++  function dismiss() { close(); toggle.focus(); }
++  cancel.addEventListener('click', dismiss);
++  form.addEventListener('keydown', e => {
++    if (e.key === 'Escape') { e.preventDefault(); dismiss(); }
++  });
++  compare.addEventListener('click', () => {
++    const message = compareDraft(path, RAWTEXT[path], input.value);
++    dismiss();
++    result.textContent = message;
++    reveal(toggle, result);
++  });
++  row.addEventListener('toggle', () => { if (!row.open) close(); });
++  return box;
++}
++
+ function taskPanel(countHeading) {
+   const panel = h('section', { class: 'task-panel card', 'aria-labelledby': 'task-heading' });
+@@ -645,4 +708,7 @@
+         if (row.open) for (const other of list.children) if (row !== other) other.open = false;
+       });
++      row.addEventListener('toggle', () => {
++        if (row.open && !row.querySelector('.draft-check')) row.append(draftCheck(row, path));
++      });
+       list.append(row);
+     }
