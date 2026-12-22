@@ -1,0 +1,15 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -681,4 +681,12 @@
+       } else {
+         if (selected && taskIssues) next.dataset.restore = selected;
++        // A missing path says nothing about deletion, completion or a save.
++        if (selected && !taskIssues) {
++          const status = next.querySelector('#task-status');
++          status.append(' The previous task path is absent from this open list. Check the source before using a draft.');
++          const active = document.activeElement;
++          if (active?.dataset?.statView && active.getBoundingClientRect().bottom > innerHeight)
++            active.scrollIntoView({ block: 'center' });
++        }
+         restoreFocus(next.querySelector('.task-head button'));
+       }

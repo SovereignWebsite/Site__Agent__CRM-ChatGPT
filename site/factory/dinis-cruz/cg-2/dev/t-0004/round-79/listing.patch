@@ -1,0 +1,38 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -144,9 +144,15 @@
+ async function listAll() {
+   const out = [], seen = new Set();
+-  async function walk(prefix, depth) {
++  // Only an actual list can establish that a folder has no tasks.
++  function checked(entries) {
++    if (!Array.isArray(entries) || entries.some(e =>
++      typeof (e?.path || e?.name) !== 'string' || !(e.path || e.name).trim()))
++      throw new Error('Incomplete vault listing');
++    return entries;
++  }
++  async function walk(prefix, depth, initial) {
+     if (depth > 12) return;
+-    let entries;
+-    try { entries = await sg.vfs.list(prefix); } catch (e) { if (prefix === '') { entries = await sg.vfs.list('/'); } else throw e; }
+-    for (const e of entries || []) {
++    const entries = initial ?? checked(await sg.vfs.list(prefix));
++    for (const e of entries) {
+       const p = norm(e.path || (prefix ? prefix.replace(/\/?$/, '/') : '') + e.name).replace(/\/$/, '');
+       // not walked: the vault's own metadata, linked vaults (subvaults/: the CRM UI itself, under Vault of Vaults) and the
+@@ -159,6 +165,6 @@
+   // The SG/App host's sg.vfs.list(prefix) is recursive (found 1 Dec 2026 on dev.vault.sgraph.ai: every entry under the
+   // prefix, full paths, folders ending in '/'): one call gives the whole tree. A host that lists one level is walked.
+-  const top = await sg.vfs.list('').catch(() => sg.vfs.list('/'));
+-  if ((top || []).some((e) => norm(e.path || e.name).replace(/\/$/, '').includes('/'))) {
++  const top = checked(await sg.vfs.list('').catch(() => sg.vfs.list('/')));
++  if (top.some((e) => norm(e.path || e.name).replace(/\/$/, '').includes('/'))) {
+     for (const e of top) {
+       const p = norm(e.path || e.name).replace(/\/$/, '');
+@@ -168,5 +174,5 @@
+     return out;
+   }
+-  await walk('', 0);
++  await walk('', 0, top);
+   return out;
+ }

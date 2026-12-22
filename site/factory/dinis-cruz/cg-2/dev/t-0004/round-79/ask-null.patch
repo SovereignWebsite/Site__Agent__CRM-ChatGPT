@@ -1,0 +1,26 @@
+--- a/crm/tests/browser-vault-task-refresh.cjs
++++ b/crm/tests/browser-vault-task-refresh.cjs
+@@ -20,4 +20,8 @@
+   vfs: {
+-    list: async () => {
+-      if (mode==='listing') throw Error('offline')
++    list: async prefix => {
++      if (mode==='listing') {
++        if(!prefix)return [{name:'manifest.json'},{name:'crm',dir:true}]
++        if(prefix==='crm/')return [{name:'tasks',dir:true}]
++        return null
++      }
+       const paths=['manifest.json','crm/tasks/t-0042.json','crm/tasks/t-0043.json']
+@@ -52,6 +56,6 @@
+ (async () => {
+-  const b = await chromium.launch();
++  const b = await chromium.launch({executablePath:process.env.CHROMIUM});
+   console.log('Chromium', b.version());
+   for (const width of [390, 1366, 320]) {
+-    for (const kase of ['one', 'both', 'listing', 'bad', 'noOwner', 'held', 'delayed', 'changed', 'nested', 'recover', 'interrupted']) {
++    for (const kase of ['listing']) {
+       const p = await b.newPage({ viewport: { width, height: 844 } });
+@@ -125,2 +129,3 @@
+           const ok = (await copies.count()) === 0 && (await cards.count()) === 1 && (await p.locator('.ask-confirm:enabled').count()) === 0;
++          console.log("OBSERVED",width,await status.innerText(),await cards.count(),await p.locator(".ask-confirm:enabled").count(),await copies.count());
+           check(ok && (kase === 'held' || (await status.innerText()).includes('unavailable')), 'the earlier proposal is inert and no new board item is proposed');
