@@ -1,0 +1,96 @@
+--- a/crm/llm/panel.mjs
++++ b/crm/llm/panel.mjs
+@@ -291,4 +291,12 @@
+ 
+   // ---------- the agent's turn: every step as it happens, then the answer, its label and cost, Replay and Export ----------
++  // Track the panel's actions separately from the provider transcript.
++  const outcomes = new WeakMap();
++  function reviewAt(e, event_index) {
++    if (e.type !== 'proposal' || e.proposal?.kind !== 'task') return null;
++    const signal = agent.proposalSignal?.(e.proposal);
++    const source = !signal ? 'untracked' : signal.aborted ? 'expired' : 'current';
++    return { event_index, outcome: outcomes.get(e.proposal) || 'unknown', source, history_only: true };
++  }
+   async function runAgent(question, { greeting = false } = {}) {
+     agentInstance = agentInstance || agent.create();
+@@ -303,4 +311,5 @@
+       const r = await agentInstance.turn(question, { readOnly: greeting, signal: controller.signal, onEvent: (e) => {
+         events.push(e);
++        if (e.type === 'proposal' && e.proposal?.kind === 'task') outcomes.set(e.proposal, 'pending');
+         if (e.type === 'question' || e.type === 'answer') return;
+         steps.append(stepItem(e));
+@@ -314,4 +323,5 @@
+           if (e.type === 'proposal' && e.proposal?.kind === 'task') {
+             item.insertBefore(proposalBlock(e.proposal), label);
++            outcomes.set(e.proposal, agent.proposalSignal?.(e.proposal)?.aborted ? 'withheld' : 'offered');
+           }
+         }
+@@ -338,4 +348,10 @@
+       label.textContent = '';
+     } finally {
++      const stopped = controller.signal.aborted || events.some(e => e.type === 'answer' && e.stoppedBy);
++      for (const e of events) {
++        if (e.type === 'proposal' && outcomes.get(e.proposal) === 'pending') {
++          outcomes.set(e.proposal, stopped ? 'stopped' : 'failed');
++        }
++      }
+       finishRequest();
+       const t = book.total();
+@@ -366,8 +382,13 @@
+     }
+     const confirm = el('button', { type: 'button', class: 'small ask-confirm', onclick: async () => {
++      if (p.kind === 'task') outcomes.set(p, 'preparing');
+       showResult(confirm, taskDraft ? 'Preparing draft text…' : 'Working…');
+       confirm.disabled = true; later.disabled = true;
+       try {
+         const r = agent.onConfirm ? await agent.onConfirm(p) : null;
++        if (p.kind === 'task') {
++          const preview = r?.copy && !r.done && !r.message && !signal?.aborted;
++          outcomes.set(p, preview ? 'previewed' : 'unverified');
++        }
+         if (signal?.aborted) return;
+         if (r?.done) result.textContent = r.message || 'Done: written to the vault.';
+@@ -380,7 +401,11 @@
+         else if (r?.copy) { result.textContent = 'Not written: this vault does not allow writes from the panel yet. Copy this and add it yourself:'; box.append(el('pre', { class: 'ask-context ask-copy' }, r.copy)); }
+         else result.textContent = 'Not written.';
+-      } catch (e) { result.textContent = 'Not written: ' + e.message; }
++      } catch (e) {
++        if (p.kind === 'task') outcomes.set(p, 'failed');
++        result.textContent = 'Not written: ' + e.message;
++      }
+     } }, 'Confirm');
+     const later = el('button', { type: 'button', class: 'quiet small', onclick: () => {
++      if (p.kind === 'task') outcomes.set(p, 'dismissed');
+       showResult(later, taskDraft ? 'Draft dismissed. Nothing was saved.' : 'Left as it was.');
+       confirm.disabled = true; later.disabled = true;
+@@ -415,4 +440,5 @@
+     }
+     const log = agentInstance.log.slice();
++    const reviews = log.map(reviewAt);
+     let i = 0;
+     const list = el('ol', { class: 'ask-steps small' });
+@@ -425,5 +451,11 @@
+       list, progress, controls);
+     next.addEventListener('click', () => {
+-      list.append(stepItem(log[i++]));
++      const review = reviews[i];
++      const step = stepItem(log[i++]);
++      if (review) {
++        step.append(el('p', { class: 'ask-review-state' },
++          `When replay opened, the draft was ${review.outcome} and its source was ${review.source}. History only. Check the current tasks before saving.`));
++      }
++      list.append(step);
+       progress.textContent = `Step ${i} of ${log.length}` + (i === log.length ? ' · End of the log' : '');
+       if (i === log.length) {
+@@ -441,7 +473,9 @@
+   // Export: the log as JSON (crm.agent-log/1), to copy into a board item or a bug report. Stays in the page.
+   function exportLog(item) {
+-    const json = JSON.stringify(agentInstance.export(), null, 1);
++    const data = agentInstance.export();
++    const reviews = data.events.map(reviewAt).filter(Boolean);
++    const json = JSON.stringify(reviews.length ? { ...data, task_reviews: reviews } : data, null, 1);
+     const pre = el('pre', { class: 'ask-context ask-export' }, json);
+-    item.append(el('details', { open: true }, el('summary', {}, 'The log, as JSON (crm.agent-log/1)'), pre));
++    item.append(el('details', { open: true }, el('summary', {}, reviews.length ? 'Session history at export (crm.agent-log/1). Drafts are unverified.' : 'The log, as JSON (crm.agent-log/1)'), pre));
+     // The clipboard may refuse (no permission): the log is on screen either way, so a refusal is not an error.
+     try { Promise.resolve(globalThis.navigator?.clipboard?.writeText(json)).catch(() => {}); } catch {}
