@@ -1,0 +1,55 @@
+--- a/crm/llm/panel.mjs
++++ b/crm/llm/panel.mjs
+@@ -356,11 +356,13 @@
+   // retaining closed replays or tying the source to a potentially reused task ID.
+   const taskReads = new WeakMap();
+   let readNumber = 0;
+-  function taskStep(e) {
+-    const heading = el('strong', {}, `Turn ${e.turn} · Task draft suggested`);
+-    const note = el('p', { class: 'small' }, 'Check the task list to verify a save.');
+-    const signal = agent.proposalSignal?.(e.proposal);
++  function watchSource(proposal, note) {
++    const signal = agent.proposalSignal?.(proposal);
+     function markExpired(line) {
++      if (line.classList.contains('ask-draft-source')) {
++        line.textContent = ' · Source expired';
++        return;
++      }
+       line.classList.add('ask-earlier');
+       line.textContent = 'Source expired. Refresh tasks and check for a saved copy before asking again.';
+     }
+@@ -375,6 +377,11 @@
+       }
+       note.setAttribute('data-task-read', taskReads.get(signal));
+     }
++  }
++  function taskStep(e) {
++    const heading = el('strong', {}, `Turn ${e.turn} · Task draft suggested`);
++    const note = el('p', { class: 'small' }, 'Check the task list to verify a save.');
++    watchSource(e.proposal, note);
+     // Match only earlier suggestions in this session. A shared path says nothing
+     // about which read expired, which draft was reviewed or whether either was saved.
+     const log = agentInstance.log;
+@@ -387,6 +394,7 @@
+       const earlier = log.slice(0, index).findLastIndex(event =>
+         path && event.type === 'proposal' && event.proposal?.kind === 'task' && event.proposal.path === path);
+       if (earlier >= 0) {
++        row.dataset.previousStep = String(earlier + 1);
+         row.append(el('p', { class: 'small ask-reused-path' },
+           el('strong', {}, `Step ${earlier + 1} suggested the same path. `),
+           'Compare the drafts before saving.'));
+@@ -498,6 +506,14 @@
+       const draft = drafts.indexOf(target);
+       const position = draft < 0 ? '' : ` · Task draft ${draft + 1} of ${drafts.length}`;
+       progress.textContent = `Step ${i} of ${log.length}${position}` + (last ? ' · End of the log' : '');
++      // Only the step we landed on belongs in the status. Advancing clears its source marker.
++      if (draft >= 0) {
++        const source = el('span', { class: 'ask-draft-source' });
++        watchSource(log[target].proposal, source);
++        progress.append(source);
++        const previous = list.lastElementChild.dataset.previousStep;
++        if (previous) progress.append(' · Same path as step ' + previous);
++      }
+       // Move focus before disabling the active button so Escape stays in the drawer.
+       const active = doc.activeElement;
+       if (last && (active === next || active === jump)) closeReplay.focus();

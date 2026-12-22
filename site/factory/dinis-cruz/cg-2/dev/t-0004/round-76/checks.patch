@@ -1,0 +1,129 @@
+--- a/first-turn.cjs
++++ b/first-turn.cjs
+@@ -7,7 +7,6 @@
+ const tasks = require('./retry-fixture.cjs')()
+ const pins = {
+-  pair:    ['277495e3c3645b80','dc7840d6bd4aa842','f4228915750a6601','fe618dff313d2f90'],
+-  held:    ['51075dfa2290bc43','ab4575927b366ccc','564a2aadf0adc47d','02fc4941afde6375'],
+-  inspect: ['9c82e1f090fedabe','e616ee2166ea668e','6555bb39584c137d','02fc4941afde6375']
++  inspect: ['b3b4b5751ca895ee','15cd5f1185c90f2b','c9ad8bb0171320f4','02fc4941afde6375'],
++  status:  ['f0416b4f15bd992b','a12fc4d6d40ffd31','d4bbb210ceafac86','02fc4941afde6375']
+ }
+ function read(path,pin){
+@@ -115,5 +114,5 @@
+   const available=await replay.count()
+   assert.equal(confirm,Number(!guarded||mode==='success'))
+-  assert.equal(available,Number(build==='inspect'||!interrupted||(mode==='stop'&&!guarded)))
++  assert.equal(available,Number(build==='inspect'||build==='status'))
+   const expectedExport=!interrupted||(mode==='stop'&&!guarded)
+   assert.equal(await first.locator('.ask-export-btn').count(),Number(expectedExport))
+@@ -125,5 +124,23 @@
+     const n=Number((await box.locator('[role=status]').innerText()).split(' ')[0])
+     assert.ok(n>0&&n<30)
+-    for(let i=0;i<n;i++)await p.keyboard.press('Enter')
++    const jump=box.locator('.ask-replay-draft')
++    const progress=box.locator('[role=status]')
++    await p.keyboard.press('Tab')
++    for(let i=0;i<questions;i++){
++      assert.ok(await jump.evaluate(b=>b===document.activeElement))
++      await p.keyboard.press('Enter')
++      const row=box.locator('li.ask-task-step').nth(i)
++      const step=await row.evaluate(li=>li.value)
++      assert.equal(step,await turns.nth(i).locator('.ask-steps-box li.ask-task-step').evaluate(li=>li.value))
++      const line=await progress.innerText()
++      assert.ok(line.startsWith('Step '+step+' of '+n+' · Task draft '+(i+1)+' of '+questions),line)
++      assert.equal(line.includes('Source expired'),build==='status'&&!web&&questions===2&&i===0)
++      assert.deepEqual(await box.locator('ol > li').evaluateAll(rows=>rows.map(li=>li.value)),Array.from({length:step},(_,k)=>k+1))
++    }
++    assert.ok(await jump.isDisabled())
++    const shown=await box.locator('ol > li').count()
++    for(let i=shown;i<n;i++)await p.keyboard.press('Enter')
++    assert.doesNotMatch(await progress.innerText(),/Source expired|Same path/)
++
+     assert.equal(await box.locator('.ask-task-step').count(),questions)
+     assert.equal(await box.locator('.ask-confirm,.ask-copy,.ask-export-btn').count(),0)
+@@ -176,5 +193,5 @@
+   const browser=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{})
+   try{
+-    for(const build of process.argv.slice(2))
++    for(const build of (process.argv.length>2?process.argv.slice(2):Object.keys(pins)))
+       for(const client of ['web','direct','linked'])
+         for(const width of [320,390,1366])
+--- a/expiry.cjs
++++ b/expiry.cjs
+@@ -7,10 +7,6 @@
+ const tasks=require('./retry-fixture.cjs')()
+ const pins={
+-  inspect:["9c82e1f090fedabe","e616ee2166ea668e","63af3ae35394dd71"],
+-  both:['cc8178fb2b80ca88','aea862a23cc7a772','73b4160f196916d3'],
+-  history:['340dd177dc82987f','39a703ede635e48f','1113723eef2fd42d'],
+-  joint:['cc5f87668f9436bc','d5f51a714341162d','1113723eef2fd42d'],
+-  minimal:['0d42cd9611150a86','3aacf636d9d198f8','63af3ae35394dd71'],
+-  annotated:['bdbd0ee1048e1ea7','4f7d9b374759234b','63af3ae35394dd71'],
++  inspect:['b3b4b5751ca895ee','15cd5f1185c90f2b','63af3ae35394dd71'],
++  status:['f0416b4f15bd992b','a12fc4d6d40ffd31','63af3ae35394dd71']
+ }
+ function read(path,sha){
+@@ -176,5 +172,18 @@
+   const outcomes=[prior,mode==='stop'?'stopped':mode==='error'?'failed':'offered']
+   const live=await snapshot(outcomes,'current')
+-  await replay(outcomes,'current',true)
++  const revisedStatus=build==='status'
++  const box=first.locator('.ask-replay')
++  const line=box.locator('[role=status]')
++  async function startJump(){
++    await first.locator('.ask-replay-btn').press('Enter')
++    await p.keyboard.press('Tab')
++    assert.ok(await box.locator('.ask-replay-draft').evaluate(b=>b===document.activeElement))
++  }
++  await startJump()
++  await p.keyboard.press('Enter')
++  await p.keyboard.press('Enter')
++  assert.match(await line.innerText(),/Task draft 2 of 2/)
++  assert.doesNotMatch(await line.innerText(),/Source expired|Same path/)
++
+   assert.equal(await p.locator('.ask-confirm:enabled').count(),outcomes.filter(x=>x==='offered').length)
+   await p.keyboard.press('Escape')
+@@ -185,5 +194,8 @@
+   await p.click('#ask-toggle')
+   assert.equal(await p.locator('.ask-copy,.ask-confirm:enabled').count(),0)
+-  await checkSteps(first.locator('.ask-replay'),['expired','expired'])
++  await checkSteps(box,['expired','expired'])
++  assert.equal((await line.innerText()).includes('Source expired'),revisedStatus)
++  assert.match(await line.innerText(),/Task draft 2 of 2/)
++
+   await checkSteps(p.locator('#ask-answers > .ask-agent-turn > .ask-steps-box'),['expired','expired'])
+   if(revised)assert.ok((await first.locator('.ask-replay .ask-review-state').first().innerText()).includes('current'))
+@@ -224,6 +236,24 @@
+   }
+   await checkReuse(p.locator('#ask-answers > .ask-agent-turn > .ask-steps-box .ask-task-step'))
+-  await replay(mixed,sources,true)
++  const counts=()=>p.evaluate(()=>[window.calls.length,window.round,window.copies.length])
++  const before=await counts()
++  await startJump()
++  for(let i=0;i<3;i++){
++    await p.keyboard.press('Enter')
++    const text=await line.innerText()
++    assert.ok(text.startsWith('Step '+positions[i]+' of '+last.events.length+' · Task draft '+(i+1)+' of 3'),text)
++    assert.equal(text.includes('Source expired'),revisedStatus&&i<2)
++    assert.equal(text.includes('Same path'),revisedStatus&&i===2)
++    if(revisedStatus&&i===2)assert.ok(text.endsWith('Same path as step '+positions[1]),text)
++    assert.equal(await box.locator('ol > li').count(),positions[i])
++    assert.equal(await box.locator('.ask-confirm,.ask-copy').count(),0)
++  }
++  assert.ok(await box.locator('.ask-replay-next').evaluate(b=>b===document.activeElement))
++  await checkSteps(box,sources)
++  assert.deepEqual(await counts(),before)
++
+   await checkReuse(first.locator('.ask-replay .ask-task-step'))
++  await p.keyboard.press('Enter')
++  assert.doesNotMatch(await line.innerText(),/Source expired|Same path|Task draft/)
+   await first.locator('.ask-replay-close').press('Enter')
+   await replay(mixed,sources)
+@@ -236,5 +266,5 @@
+   const browser=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{})
+   try{
+-    for(const build of (process.argv.length>2?process.argv.slice(2):['minimal','annotated']))
++    for(const build of (process.argv.length>2?process.argv.slice(2):Object.keys(pins)))
+       for(const width of [320,390,1366])for(const linked of [false,true])
+         for(const mode of ['stop','error','recover'])await session(browser,build,width,linked,mode)
