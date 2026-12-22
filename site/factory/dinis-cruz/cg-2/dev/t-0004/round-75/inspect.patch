@@ -1,0 +1,32 @@
+--- a/crm/llm/panel.mjs
++++ b/crm/llm/panel.mjs
+@@ -333,12 +333,18 @@
+       }
+       item.append(el('div', { class: 'ask-buttons' },
+         el('button', { type: 'button', class: 'quiet small', onclick: () => speak(r.answer) }, 'Read aloud'),
+-        el('button', { type: 'button', class: 'quiet small ask-replay-btn', 'aria-expanded': 'false', onclick: () => replay(item) }, 'Replay session'),
++        replayButton(item),
+         el('button', { type: 'button', class: 'quiet small ask-export-btn', onclick: () => exportLog(item) }, 'Export the log')));
+     } catch (e) {
+       text.textContent = e.name === 'AbortError' || e.code === 'EABORT' ? 'Stopped.' : e.code === 'ECONSENT' ? 'Not sent: you declined the host\'s consent prompt.' : 'No answer: ' + e.message;
+       label.textContent = '';
+     } finally {
++      // The first draft may be interrupted before any answer offers session replay.
++      const suggested = events.some(e => e.type === 'proposal' && e.proposal?.kind === 'task');
++      if (suggested && !item.querySelector('.ask-replay-btn')) {
++        item.append(el('p', { class: 'small' }, 'This reply ended before the task could be confirmed. Check the task list before asking again.'),
++          el('div', { class: 'ask-buttons' }, replayButton(item)));
++      }
+       finishRequest();
+       const t = book.total();
+       let line = t.n ? `This panel: ${t.n} question${t.n === 1 ? '' : 's'}, ${formatCost({ usd: t.usd, estimated: t.estimated })}${t.unknown ? `, ${t.unknown} of unknown cost` : ''}. Kept in this tab only.` : '';
+@@ -449,6 +455,9 @@
+     return box;
+   }
+   // Replay: the session's log again, one step per press, calling nothing.
++  function replayButton(item) {
++    return el('button', { type: 'button', class: 'quiet small ask-replay-btn', 'aria-expanded': 'false', onclick: () => replay(item) }, 'Replay session');
++  }
+   function replay(item) {
+     const trigger = item.querySelector('.ask-replay-btn');
+     const open = item.querySelector('.ask-replay');
