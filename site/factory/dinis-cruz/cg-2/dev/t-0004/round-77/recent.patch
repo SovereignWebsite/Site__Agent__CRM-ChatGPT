@@ -1,0 +1,39 @@
+--- a/crm/llm/panel.mjs
++++ b/crm/llm/panel.mjs
+@@ -357,6 +357,10 @@
+   const review = el('button', { type: 'button', class: 'quiet', id: 'ask-review-expiry', hidden: true });
+   panel.querySelector('.ask-form').before(review);
+   let reviewNote = null;
++  // Replay buttons can open the same session in different answer cards.
++  // Remember navigation order without keeping closed replays alive.
++  const replayOrder = new WeakMap();
++  let navigation = 0;
+   function clearDescription() {
+     if (q.getAttribute('aria-describedby') === review.id) q.removeAttribute('aria-describedby');
+   }
+@@ -370,7 +374,16 @@
+     if (!panel.hidden) return;
+     const notes = answers.querySelectorAll(`.ask-replay .ask-task-step [data-task-read="${key}"]`);
+     if (!notes.length) return;
+-    reviewNote = notes[notes.length - 1];
++    // Only notes from this read qualify. On a tie take the last revealed
++    // draft within the replay the reader advanced most recently.
++    let newest = -1;
++    for (const note of notes) {
++      const order = replayOrder.get(note.closest('.ask-replay')) ?? 0;
++      if (order >= newest) {
++        newest = order;
++        reviewNote = note;
++      }
++    }
+     review.textContent = `Draft source expired. Review step ${reviewNote.closest('li').value}`;
+     review.hidden = false;
+     q.setAttribute('aria-describedby', review.id);
+@@ -535,6 +548,7 @@
+     // Reveal intervening steps in order under their original numbers. Replay never runs a tool.
+     function advance(target) {
+       if (target == null || target < i || target >= log.length) return;
++      replayOrder.set(box, ++navigation);
+       while (i <= target) list.append(stepItem(log[i++]));
+       const last = i === log.length;
+       const draft = drafts.indexOf(target);
