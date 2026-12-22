@@ -1,0 +1,96 @@
+--- a/hello.mjs
++++ b/hello.mjs
+@@ -13,9 +13,10 @@
+ import fixture from './retry-fixture.cjs'
+ const tasks=fixture()
+ const pins={
+-  stopped:['73621384ab82d4e3','12728f494718a3ea','1d987fdc10f21c34'],
+-  limited:['4b9865b81d1d7e5d', '2334ccc2e707453d', '1d987fdc10f21c34'],
+-  greeting:['916b431675f41e16', '4ae91d63b9366a8f', '578b82dc9cf9fdba'],
++  held:['fc2ece198af76e94','51f880dd728540c2','e8dd0f7302a77c69'],
++  stopped:['eeba574c4002c3e8', 'c0f3a9f303002199', 'e8dd0f7302a77c69'],
++  limited:['28044057ade41a23', '146a979a53cbfe0e', 'e8dd0f7302a77c69'],
++  greeting:['0e3d0fd16c33d3b6', '06a0cc603133524b', '97cfee736e2e8216'],
+   both:['6456b175aaf69160', 'ed43c6ec95f9b872', '1d987fdc10f21c34'],
+ }
+ const build=process.argv[2]||'greeting'
+@@ -95,7 +96,7 @@
+       await tick()
+       assert.equal(messages.length,1)
+       assert.match(messages[0][0].content,/crm_summary/)
+-      assert.equal(messages[0][0].content.includes('draft_board_item'),!['limited','stopped'].includes(build))
++      assert.equal(messages[0][0].content.includes('draft_board_item'),!['limited','stopped','held'].includes(build))
+       assert.ok(hello.hidden && one('#ask-agent').checked)
+       assert.equal(document.activeElement.id,'ask-agent')
+       assert.equal(one('.ask-q').textContent,'You chose “Say hello”')
+@@ -147,7 +148,7 @@
+     if(mode==='recovered'||mode==='changed')await app.refresh('changed',3)
+     if(mode==='one'||mode==='both')await app.refresh(mode,0)
+     const proposals=await app.finish()
+-    assert.equal(proposals,Number(mode==='volunteer' && !['limited','stopped'].includes(build)))
++    assert.equal(proposals,Number(mode==='volunteer' && !['limited','stopped','held'].includes(build)))
+     assert.equal(app.messages.length,mode==='summary'?2:3)
+     assert.match(JSON.parse(app.messages[1].at(-1).content).result,/Sample holds made-up data/)
+     assert.equal(app.one('.ask-text').textContent,'Finished')
+--- a/midnight.mjs
++++ b/midnight.mjs
+@@ -13,9 +13,10 @@
+ const fixtures=JSON.parse(pinned('data.json','bd38e6ffcf5357bf')).files
+ const tasks=Object.fromEntries(Object.entries(fixtures).filter(([p])=>p.startsWith('crm/tasks/')))
+ const pins={
+-  stopped:['73621384ab82d4e3','12728f494718a3ea','1d987fdc10f21c34'],
++  held:['fc2ece198af76e94','51f880dd728540c2','e8dd0f7302a77c69'],
++  stopped:['eeba574c4002c3e8', 'c0f3a9f303002199', 'e8dd0f7302a77c69'],
+   target:['9e9e8890937d8b16','b59bd62cc83f89a8','41a57286a5a54269'],
+-  limited:['4b9865b81d1d7e5d', '2334ccc2e707453d', '1d987fdc10f21c34'],
++  limited:['28044057ade41a23', '146a979a53cbfe0e', 'e8dd0f7302a77c69'],
+   shortcut:['d088d6ae0a1d2c2f','02699df6f46d79a1','c4ec1322014d8d16'],
+   both:['6456b175aaf69160', 'ed43c6ec95f9b872', '1d987fdc10f21c34'],
+ }
+--- a/stop.cjs
++++ b/stop.cjs
+@@ -6,10 +6,11 @@
+ const {chromium}=require('playwright')
+ const tasks=require('./retry-fixture.cjs')()
+ const pins={
+-  trial:['97a4cf75192ea316','b61761597c6c2499','578b82dc9cf9fdba'],
+-  stopped:['73621384ab82d4e3','12728f494718a3ea','1d987fdc10f21c34'],
+-  greeting:['916b431675f41e16','4ae91d63b9366a8f','578b82dc9cf9fdba'],
+-  limited:['4b9865b81d1d7e5d','2334ccc2e707453d','1d987fdc10f21c34'],
++  held:['fc2ece198af76e94','51f880dd728540c2','e8dd0f7302a77c69'],
++  trial:['d93b6f18f225cf29', '774fe5bfd3850a70', '97cfee736e2e8216'],
++  stopped:['eeba574c4002c3e8', 'c0f3a9f303002199', 'e8dd0f7302a77c69'],
++  greeting:['0e3d0fd16c33d3b6', '06a0cc603133524b', '97cfee736e2e8216'],
++  limited:['28044057ade41a23', '146a979a53cbfe0e', 'e8dd0f7302a77c69'],
+ }
+ function read(path,sha){
+   const s=readFileSync(path,'utf8')
+@@ -77,7 +78,7 @@
+   await p.fill('#ask-q','UNSENT next question')
+   await p.focus('#ask-stop')
+   await p.keyboard.press('Enter')
+-  if(['stopped','trial'].includes(build))assert.match(await p.innerText('.ask-form'),/Stopping/)
++  if(['stopped','trial','held'].includes(build))assert.match(await p.innerText('.ask-form'),/Stopping/)
+   if(mode==='refresh'){
+     await p.keyboard.press('Escape')
+     await p.click('.task-panel button')
+@@ -96,7 +97,7 @@
+   assert.equal(await p.inputValue('#ask-q'),'UNSENT next question')
+   assert.equal(await p.evaluate(()=>window.calls.some(x=>x.includes('UNSENT'))),false)
+   assert.equal(await p.locator('.ask-copy').count(),0)
+-  const fixed=['stopped','trial'].includes(build)
++  const fixed=['stopped','trial','held'].includes(build)
+   assert.deepEqual(result,{
+     requests:fixed||mode==='plain'?1:2,
+     proposals:!fixed&&mode==='agent'?1:0,stopped:fixed
+--- a/stop.test.mjs
++++ b/stop.test.mjs
+@@ -1,7 +1,7 @@
+ // Node 24. Scripted provider and tools. No host access.
+ import test from 'node:test'
+ import assert from 'node:assert/strict'
+-const {createAgent}=await import(process.env.COMBINED ? './stopped/crm/llm/agent.mjs' : './trial/crm/llm/agent.mjs')
++const {createAgent}=await import(process.env.COMBINED ? './held/crm/llm/agent.mjs' : './trial/crm/llm/agent.mjs')
+ 
+ for (const point of ['before','provider','rejection','tool','between']) {
+   test('cancel at '+point+' and ask again on the same session',async()=>{

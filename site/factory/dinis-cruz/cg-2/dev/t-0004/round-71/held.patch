@@ -1,0 +1,39 @@
+--- a/crm/llm/agent.mjs
++++ b/crm/llm/agent.mjs
+@@ -152,5 +152,6 @@
+         // A tool that could not propose says why, as text; the model sees that reason so it can try again or explain.
+         if (proposal) emit({ type: 'proposal', tool: tool.name, args: r.args, why: r.why, proposal });
+-        out = proposal ? 'Proposed. The person sees it and confirms or not; nothing is changed yet.' : typeof out === 'string' && out ? out : 'Nothing to propose.';
++        if (proposal?.kind === 'task') out = 'Task draft suggested. Nothing has been saved. Finish your answer before the person can confirm.';
++        else out = proposal ? 'Proposed. The person sees it and confirms or not; nothing is changed yet.' : typeof out === 'string' && out ? out : 'Nothing to propose.';
+       }
+       const text = capText(typeof out === 'string' ? out : JSON.stringify(out), L);
+@@ -183,5 +184,7 @@
+     case 'model': return `Model ${e.model || 'unknown'} replied (${e.chars} characters${e.cost?.usd != null ? `, ${e.cost.estimated ? '~' : ''}$${Number(e.cost.usd).toFixed(4)}` : ''})`;
+     case 'tool': return `Tool ${e.tool}${args}${e.why ? `: ${e.why}` : ''} (${e.chars} characters back)`;
+-    case 'proposal': return `Proposed by ${e.tool}${e.why ? `: ${e.why}` : ''} (waits for you to confirm)`;
++    case 'proposal':
++      if (e.proposal?.kind === 'task') return 'Task draft suggested. Only a current draft with a Confirm button can be reviewed.';
++      return `Proposed by ${e.tool}${e.why ? `: ${e.why}` : ''} (waits for you to confirm)`;
+     case 'refused-call': return `Refused a call to ${e.tool}: ${e.error}`;
+     case 'invalid': return `The model's reply was not valid: ${e.error}`;
+--- a/crm/llm/panel.mjs
++++ b/crm/llm/panel.mjs
+@@ -305,6 +305,16 @@
+         if (e.type === 'question' || e.type === 'answer') return;
+         steps.append(stepItem(e));
+-        if (e.type === 'proposal' && e.proposal) item.insertBefore(proposalBlock(e.proposal), label);
++        if (e.type === 'proposal' && e.proposal && e.proposal.kind !== 'task') {
++          item.insertBefore(proposalBlock(e.proposal), label);
++        }
+       } });
++      // Keep task actions local to this turn. proposalBlock rechecks the source signal on construction.
++      if (r.event?.type === 'answer' && !r.event.stoppedBy && !controller.signal.aborted) {
++        for (const e of events) {
++          if (e.type === 'proposal' && e.proposal?.kind === 'task') {
++            item.insertBefore(proposalBlock(e.proposal), label);
++          }
++        }
++      }
+       text.textContent = r.answer || '(The model gave no answer.)';
+       const models = [...new Set(events.filter((e) => e.type === 'model').map((e) => e.model).filter(Boolean))];
