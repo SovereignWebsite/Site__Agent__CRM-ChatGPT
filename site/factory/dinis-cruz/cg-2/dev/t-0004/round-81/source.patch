@@ -1,0 +1,83 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -146,5 +146,5 @@
+ const isDir = (e) => e && (e.dir === true || /dir|folder|tree/i.test(String(e.type || '')) || String(e.path || '').endsWith('/'));
+ 
+-async function listAll() {
++async function listAll(source) {
+   const out = [], seen = new Set();
+   // An empty array is a valid result. A missing listing cannot establish
+@@ -152,8 +152,8 @@
+   async function entriesFor(prefix) {
+     let entries;
+-    try { entries = await sg.vfs.list(prefix); }
++    try { entries = await source.list(prefix); }
+     catch (e) {
+       if (prefix !== '') throw e;
+-      entries = await sg.vfs.list('/');
++      entries = await source.list('/');
+     }
+     if (!Array.isArray(entries)) throw new Error('Missing vault listing');
+@@ -189,7 +189,7 @@
+   return out;
+ }
+-async function readSome(paths, onProgress) {
++async function readSome(source, paths, onProgress) {
+   const files = {}; let i = 0, done = 0;
+-  async function worker() { while (i < paths.length) { const p = paths[i++]; try { files[p] = await sg.vfs.readText(p); } catch (e) { files[p] = null; } if (++done % 20 === 0) onProgress(done, paths.length); } }
++  async function worker() { while (i < paths.length) { const p = paths[i++]; try { files[p] = await source.readText(p); } catch (e) { files[p] = null; } if (++done % 20 === 0) onProgress(done, paths.length); } }
+   await Promise.all(Array.from({ length: 8 }, worker));
+   return files;
+@@ -896,19 +896,38 @@
+ }
+ // An interrupted vault read must never mount a demo or skip task validation.
+-function requireVault() {
+-  if (!hasSg()) throw new Error('Vault disconnected');
++// Bind the listing and its records to one adapter for this attempt only.
++// This detects a replaced bridge, not newer data behind the same bridge.
++function readSource() {
++  const vfs = window.sg?.vfs;
++  const list = vfs?.list, readText = vfs?.readText;
++  let interrupted = false;
++  function check() {
++    if (interrupted || !vfs || window.sg?.vfs !== vfs ||
++        typeof list !== 'function' || typeof readText !== 'function' ||
++        vfs.list !== list || vfs.readText !== readText) {
++      interrupted = true;
++      throw new Error('Vault read interrupted');
++    }
++  }
++  async function call(method, path) {
++    check();
++    try { return await method.call(vfs, path); }
++    finally { check(); }
++  }
++  check();
++  return { check, list: p => call(list, p), readText: p => call(readText, p) };
+ }
+ async function start(trigger) {
+   // Invalidate on intent, even if the next list fails or navigation interrupts it.
+   pauseTasks();
+-  let files, listing;
++  let files, listing, source;
+   if (openedInVault) {
+-    requireVault();
++    source = readSource();
+     if (!trigger) setSub('Listing the vault…');
+-    listing = await listAll();
+-    requireVault();
++    listing = await listAll(source);
++    source.check();
+     const paths = listing.filter((f) => wanted(f.path) && !(f.size != null && f.size > 5 * 1024 * 1024)).map((f) => f.path);
+     if (!trigger) setSub(`Reading ${paths.length} records…`);
+-    files = await readSome(paths, (d, n) => !trigger && setSub(`Reading records… ${d} of ${n}`));
++    files = await readSome(source, paths, (d, n) => !trigger && setSub(`Reading records… ${d} of ${n}`));
+   } else {
+     DEMO_MODE = true;
+@@ -917,5 +936,5 @@
+   }
+   if (trigger && !trigger.isConnected) return false;
+-  if (openedInVault) requireVault();
++  if (openedInVault) source.check();
+   let issues = hasSg() ? taskReadIssues(listing, files) : 0;
+   const records = Object.entries(files).filter(([path, t]) => t != null && !taskAttachment(path));
