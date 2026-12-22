@@ -1,0 +1,42 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -1041,5 +1041,38 @@
+ })();
+ // ---------- end of the Ask panel ----------
+-start().catch((e) => { document.getElementById('main').replaceChildren(h('div', { class: 'msg bad' }, 'Could not read the vault: ' + (e && e.message || e))); setSub(''); ready(); });
++// First read only. Refresh already has its own retry path once Overview exists.
++const openedInVault = hasSg();
++start().catch(() => {
++  pauseTasks();
++  setSub('');
++  const ask = document.getElementById('ask-toggle');
++  ask.disabled = true;
++  const message = 'Could not read the vault. Task total unavailable.';
++  const status = h('p', { id: 'vault-read-status', role: 'status' }, message);
++  const box = h('section', { class: 'card task-panel' }, status);
++  document.getElementById('main').replaceChildren(box);
++  if (openedInVault) {
++    const retry = h('button', { type: 'button', 'aria-describedby': status.id }, 'Retry vault read');
++    box.append(h('div', { class: 'task-head' }, retry));
++    retry.addEventListener('click', async () => {
++      if (retry.hasAttribute('aria-disabled')) return;
++      retry.setAttribute('aria-disabled', 'true');
++      status.textContent = 'Reading the vault again…';
++      try {
++        // Never switch to the demo if the host goes away during recovery.
++        if (!hasSg()) throw new Error('Missing host');
++        if (await start(retry) === false) return;
++        ask.disabled = false;
++        if (document.activeElement === document.body)
++          document.querySelector('.task-head button')?.focus();
++      } catch {
++        pauseTasks();
++        status.textContent = message;
++        retry.removeAttribute('aria-disabled');
++      }
++    });
++  }
++  ready();
++});
+ </script>
+ </body>
