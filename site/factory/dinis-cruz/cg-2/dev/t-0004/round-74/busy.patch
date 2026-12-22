@@ -1,0 +1,29 @@
+--- a/crm/llm/panel.mjs
++++ b/crm/llm/panel.mjs
+@@ -63,7 +63,7 @@
+   // D1c: Enter sends, Shift+Enter makes a new line (not while an input method is composing).
+   // While a question runs, Ask is disabled; a disabled button that holds focus drops it to the page (Chromium 131), and then
+   // the drawer hears no Escape (crm.security T2-1). So focus moves to the question box first.
+-  const busy = () => { if (doc.activeElement === go) q.focus(); go.disabled = true; stop.hidden = false; };
++  const busy = () => { if (doc.activeElement === go) q.focus(); go.disabled = hello.disabled = true; stop.hidden = false; };
+   q.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!go.disabled) e.target.form?.requestSubmit(); } });
+   const download = el('button', { type: 'button', class: 'quiet', hidden: true, id: 'ask-download', onclick: downloadModel }, 'Download the browser\'s model');
+   // The site's public data (org-task0002 for the team; then the decisions and the repositories): each loaded once, on first
+@@ -161,7 +161,8 @@
+     gateLine.textContent = g.refuse || g.caution || '';
+     gateLine.hidden = !gateLine.textContent;
+     q.disabled = (!c.records && !loaded().length) || blocked;
+-    go.disabled = blocked || !(state?.ok || canSearch());
++    go.disabled = !!controller || blocked || !(state?.ok || canSearch());
++    hello.disabled = !!controller;
+     hello.hidden = !(agent?.greet && state?.ok && !blocked && !greeted);
+     go.textContent = state?.ok || !loaded().length ? 'Ask' : on.length === 1 ? `Search ${on[0].def.noun}` : on.length > 1 ? 'Search the site\'s data' : 'Search';
+     return { view };
+@@ -194,6 +195,7 @@
+     return mine ? l.replace('a search of ', 'a search of this page\'s records and ') : l;
+   };
+   async function run(asked, { greeting = false } = {}) {
++    if (controller) return;
+     const question = (typeof asked === 'string' ? asked : q.value).trim();
+     if (!question || blocked) return;
+     if (untickAuto()) refresh();

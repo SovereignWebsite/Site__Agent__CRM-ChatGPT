@@ -1,0 +1,32 @@
+--- a/expiry.cjs
++++ b/expiry.cjs
+@@ -6,6 +6,7 @@
+ const {chromium}=require('playwright')
+ const tasks=require('./retry-fixture.cjs')()
+ const pins={
++  both:['cc8178fb2b80ca88','aea862a23cc7a772','73b4160f196916d3'],
+   history:['340dd177dc82987f','39a703ede635e48f','1113723eef2fd42d'],
+   joint:['cc5f87668f9436bc','d5f51a714341162d','1113723eef2fd42d'],
+   minimal:['0d42cd9611150a86','3aacf636d9d198f8','63af3ae35394dd71'],
+@@ -209,6 +210,21 @@
+   const props=last.events.filter(e=>e.proposal?.kind==='task')
+   assert.equal(props[1].proposal.path,props[2].proposal.path)
+   assert.notEqual(props[1].turn,props[2].turn)
++  const positions=last.events.flatMap((e,i)=>e.proposal?.kind==='task'?[i+1]:[])
++  async function checkReuse(rows){
++    assert.equal(await rows.count(),3)
++    for(const [i,step] of positions.entries()){
++      const row=rows.nth(i)
++      assert.ok((await row.innerText()).includes('Step '+step+' · Suggested ID '+props[i].proposal.after.id))
++      const warnings=row.locator('.ask-reused-path')
++      assert.equal(await warnings.count(),i===2?1:0)
++      if(i===2)assert.ok((await warnings.innerText()).includes('Step '+positions[1]+' suggested the same path.'))
++    }
++  }
++  await checkReuse(p.locator('#ask-answers > .ask-agent-turn > .ask-steps-box .ask-task-step'))
++  await replay(mixed,sources,true)
++  await checkReuse(first.locator('.ask-replay .ask-task-step'))
++  await first.locator('.ask-replay-close').press('Enter')
+   await replay(mixed,sources)
+   assert.equal(await p.evaluate(()=>window.calls.length),6)
+   assert.deepEqual(errors,[])
