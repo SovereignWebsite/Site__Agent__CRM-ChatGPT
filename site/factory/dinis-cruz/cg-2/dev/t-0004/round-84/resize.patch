@@ -1,0 +1,55 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -626,4 +626,31 @@
+ }
+ 
++// The visible area may shrink after focus, including when a keyboard opens.
++// One listener per viewport. Never retain rows across a refresh.
++function revealDraft(control, end = control) {
++  const viewport = window.visualViewport;
++  const top = viewport?.offsetTop ?? 0;
++  const bottom = top + (viewport?.height ?? innerHeight);
++  const edge = Math.max(top, document.getElementById('nav').getBoundingClientRect().bottom);
++  const room = control.getBoundingClientRect().top - edge - 8;
++  const overflow = end.getBoundingClientRect().bottom + 8 - bottom;
++  if (room < 0 || overflow > 0) scrollBy(0, Math.min(room, Math.max(0, overflow)));
++}
++
++let draftFrame = null;
++function queueDraftReveal() {
++  if (draftFrame !== null || !document.activeElement?.closest('.draft-check')) return;
++  draftFrame = requestAnimationFrame(() => {
++    draftFrame = null;
++    const active = document.activeElement;
++    const box = active?.closest('.draft-check');
++    if (!box) return;
++    const result = box.querySelector('[role=status]');
++    revealDraft(active, active.getAttribute('aria-expanded') === 'false' && result?.textContent ? result : active);
++  });
++}
++window.addEventListener('resize', queueDraftReveal);
++window.visualViewport?.addEventListener('resize', queueDraftReveal);
++
+ function addDraftComparison(container, path, taskId, index) {
+   const read = taskLoad?.signal;
+@@ -645,10 +672,4 @@
+   container.append(box);
+ 
+-  // Keep focus below the sticky menu, even when the input disappears.
+-  function reveal(control, end = control) {
+-    const room = control.getBoundingClientRect().top - document.getElementById('nav').getBoundingClientRect().bottom - 8;
+-    const overflow = end.getBoundingClientRect().bottom + 8 - innerHeight;
+-    if (room < 0 || overflow > 0) scrollBy(0, Math.min(room, Math.max(0, overflow)));
+-  }
+   function reset(message = '') {
+     input.value = '';
+@@ -660,7 +681,7 @@
+     reset(message);
+     toggle.focus({ preventScroll: true });
+-    reveal(toggle, message ? result : toggle);
++    revealDraft(toggle, message ? result : toggle);
+   }
+-  box.addEventListener('focusin', e => reveal(e.target));
++  box.addEventListener('focusin', e => revealDraft(e.target));
+   toggle.addEventListener('click', () => {
+     if (!editor.hidden) return finish();
