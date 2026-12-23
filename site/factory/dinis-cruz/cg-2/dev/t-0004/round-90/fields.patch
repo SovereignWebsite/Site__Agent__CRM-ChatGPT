@@ -1,0 +1,39 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -635,5 +635,5 @@
+   if (e.target.matches(overviewControls)) revealOverviewFocus();
+ });
+-function revealOverviewFocus() {
++function revealOverviewFocus(showFields = false) {
+   const control = document.activeElement;
+   const box = control?.closest('.draft-check');
+@@ -642,5 +642,7 @@
+   // Show the next action or the verdict alongside focus when both fit.
+   // On very short screens the focused control takes priority.
+-  let end = control;
++  // Include the task fields on opening and keyboard resize. Leave the editor independent.
++  let end = showFields && control.matches('.task-list details[open] > summary')
++    ? control.parentElement.querySelector('dl') || control : control;
+   const actions = box?.querySelector('.draft-actions');
+   if (control.matches('textarea')) end = actions;
+@@ -680,5 +682,5 @@
+     // Keep the active text editor usable even when opened by touch.
+     const current = document.activeElement;
+-    if (current?.matches(':focus-visible, .draft-check textarea')) revealOverviewFocus();
++    if (current?.matches(':focus-visible, .draft-check textarea')) revealOverviewFocus(true);
+     else document.body.style.removeProperty('--draft-tail');
+   });
+@@ -717,5 +719,5 @@
+     revealOverviewFocus();
+   }
+-  box.addEventListener('focusin', revealOverviewFocus);
++  box.addEventListener('focusin', () => revealOverviewFocus());
+   toggle.addEventListener('click', () => {
+     if (!editor.hidden) return finish();
+@@ -777,5 +779,5 @@
+         if (!row.querySelector('.draft-check')) addDraftComparison(row, path, task.id, index);
+         // Folding the previous row moves this title without another focus event.
+-        if (document.activeElement === row.querySelector('summary')) revealOverviewFocus();
++        if (document.activeElement === row.querySelector('summary')) revealOverviewFocus(true);
+       });
+       list.append(row);

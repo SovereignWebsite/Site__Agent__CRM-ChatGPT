@@ -1,0 +1,12 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -617,5 +617,8 @@
+     // A clicked summary can still have focus long after the reader scrolled away.
+     const current = document.activeElement;
+-    if (current?.matches(':focus-visible')) revealOverviewFocus(current);
++    if (current?.matches(':focus-visible')) {
++      const openTitle = current.matches('.task-list details[open] > summary');
++      revealOverviewFocus(current, openTitle ? current.parentElement : current);
++    }
+   });
+ }
