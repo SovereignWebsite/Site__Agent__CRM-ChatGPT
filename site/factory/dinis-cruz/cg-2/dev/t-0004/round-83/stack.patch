@@ -1,0 +1,61 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -636,11 +636,27 @@
+     : 'Text differs. Check the source and its formatting before using this draft.';
+ }
+ 
++// Resolve only an exact path already indexed by this completed read.
++// Never use pasted input to open a file or follow a moved task by ID.
++function compareListedDraft(paste) {
++  const first = paste.indexOf('\n');
++  const path = paste.slice(0, first);
++  if (first < 1 || !paste.slice(first + 1).trim())
++    return 'Include the path on the first line and the task JSON below it.';
++  if (!/^(crm|board)\/tasks\/[^/\\\r\n]+\.json$/.test(path))
++    return 'Use a flat task path from this vault.';
++  const task = V.tasks.find(t => !t.deleted && V.board_paths.tasks.get(t.id) === path);
++  if (!task) return 'No current task at this path in this copy. Check the original file.';
++  const state = task.stage === 'done' ? 'Done' : task.stage === 'parked' ? 'Parked' : 'Open';
++  return state + ' in this copy. ' + compareTaskText(path, paste);
++}
++
+ function addDraftComparison(row, path, taskId, index) {
+   const id = 'draft-check-' + index;
++  const source = taskLoad?.signal;
+   const result = h('p', { id: id + '-result', role: 'status' });
+   const toggle = h('button', { type: 'button', class: 'link', 'aria-controls': id,
+-    'aria-expanded': 'false', 'aria-describedby': result.id }, 'Compare a draft · ' + unsecret(taskId));
++    'aria-expanded': 'false', 'aria-describedby': result.id }, path ? 'Compare a draft · ' + unsecret(taskId) : 'Check a draft by path');
+   const hint = h('p', { id: id + '-hint' },
+     'Reopen the vault first. This compares only the open copy. Line endings and one final newline are ignored.');
+   const input = h('textarea', { rows: 4, 'aria-describedby': hint.id, spellcheck: 'false',
+@@ -684,7 +700,11 @@
+       finish();
+     }
+   });
+-  compare.addEventListener('click', () => finish(compareTaskText(path, input.value)));
++  compare.addEventListener('click', () => {
++    if (!source || source.aborted || source !== taskLoad?.signal || !box.isConnected)
++      return reset();
++    finish(path ? compareTaskText(path, input.value) : compareListedDraft(input.value));
++  });
+   cancel.addEventListener('click', () => finish());
+   row.addEventListener('toggle', () => { if (!row.open) reset(); });
+ }
+@@ -706,6 +726,7 @@
+       'Task total unavailable. ' + (taskIssues === 1 ? 'One file needs review.' : taskIssues + ' files need review.') + ' Refresh to try again.';
+   } else {
+     const tasks = CRM.taskBoard(V, NOW).filter(t => t.open);
++    addDraftComparison(panel, null, null, 'path');
+     status.textContent = tasks.length === 1 ? '1 open task in the listed files.' : tasks.length + ' open tasks in the listed files.';
+     for (const task of tasks) {
+       const path = V.board_paths.tasks.get(task.id);
+@@ -767,6 +788,8 @@
+     refresh.disabled = true;
+     panel.querySelector('#task-selection')?.remove();
+     refresh.setAttribute('aria-describedby', 'task-status');
++    panel.querySelectorAll('.draft-check textarea').forEach(el => { el.value = ''; });
++    panel.querySelector(':scope > .draft-check')?.remove();
+     list.replaceChildren();
+     status.textContent = 'Reading the vault again…';
+     try {

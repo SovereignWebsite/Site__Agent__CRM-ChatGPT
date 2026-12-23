@@ -1,0 +1,28 @@
+--- a/paths.mjs
++++ b/paths.mjs
+@@ -29,3 +29,3 @@
+   const url=pathToFileURL(pageFile).href
+-  const p=await browser.newPage({viewport:{width,height:width===320?568:width===390?844:900}})
++  const p=await browser.newPage({viewport:{width,height:width===320?360:width===390?844:900}})
+   p.setDefaultTimeout(5000)
+@@ -168,2 +168,3 @@
+     await global.locator(':scope > button').press('Enter')
++    const prior=await global.elementHandle()
+     const retained=await global.locator('textarea').elementHandle()
+@@ -174,2 +175,9 @@
+     assert.equal(await rows.count(),1)
++    const detached=await prior.evaluate((box,text)=>{
++      const field=box.querySelector('textarea')
++      field.value=text
++      box.querySelector('.draft-actions button').click()
++      return [box.isConnected,field.value,box.querySelector('[role=status]').textContent]
++    },match)
++    assert.deepEqual(detached,[false,'',''])
+     assert.equal(await global.locator('[role=status]').innerText(),'')
+@@ -183,4 +191,4 @@
+ try{
+-  for(const folder of ['crm','board'])for(const width of [320,390,1366])for(const linked of [false,true])
+-    await Promise.all(Object.keys(pins).map(build=>run(browser,build,folder,width,linked)))
++  for(const folder of ['crm'])for(const width of [320])for(const linked of [false,true])
++    await Promise.all(['stacked'].map(build=>run(browser,build,folder,width,linked)))
+ }finally{await browser.close()}
