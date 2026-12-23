@@ -1,0 +1,33 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -129,5 +129,6 @@
+ .task-head button{border:1px solid var(--accent);border-radius:8px;color:var(--accent);background:var(--panel)}
+ .task-list .msg:not(.warn){background:var(--chip)}
+-.task-list summary{border-top:1px solid var(--line);color:var(--accent)}
++.task-list summary{border-top:1px solid var(--line);color:var(--accent);overflow-wrap:anywhere}
++.task-list .task-meta{font-size:14px;font-weight:400;color:var(--ink)}
+ .task-panel :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+ .task-panel :is(summary,button){scroll-margin-block:32vh}
+@@ -787,10 +788,20 @@
+     // checked here without tabbing through every open task.
+     if (V.tasks.length) addDraftComparison(list, null, null, 'path');
+-    for (const task of tasks) {
++    // Compare the visible titles, including masking and collapsed whitespace.
++    // Keep taskBoard order and the source path as the selection key.
++    const labels = tasks.map(t => unsecret(t.title || t.id).trim().replace(/\s+/g, ' '));
++    const counts = new Map();
++    for (const label of labels) counts.set(label, (counts.get(label) || 0) + 1);
++    for (const [i, task] of tasks.entries()) {
+       const path = V.board_paths.tasks.get(task.id);
++      const label = labels[i];
++      const meta = [];
++      if (counts.get(label) > 1) meta.push(unsecret(task.id));
++      if (task.next_step_due) meta.push('Due ' + day(task.next_step_due));
+       // Native grouping closes the previous row before the next activation.
+       // Retain the toggle fallback for browsers without details grouping.
+       const row = h('details', { name: 'crm-overview-task', 'data-path': path },
+-        h('summary', { 'aria-describedby': 'task-status' }, unsecret(task.title || task.id)),
++        h('summary', { 'aria-describedby': 'task-status' }, label,
++          meta.length ? h('span', { class: 'task-meta' }, ' · ' + meta.join(' · ')) : null),
+         kv([['Owner', unsecret(task.owner || 'Unassigned')], ['Stage', unsecret(task.stage)],
+           ['Waiting on', unsecret(task.waiting_on || '')],
