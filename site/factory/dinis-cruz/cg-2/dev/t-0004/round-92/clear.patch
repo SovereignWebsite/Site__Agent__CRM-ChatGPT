@@ -1,0 +1,12 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -757,5 +757,8 @@
+   });
+   cancel.addEventListener('click', () => finish());
+-  if (path) container.addEventListener('toggle', () => { if (!container.open) reset(); });
++  if (path) container.addEventListener('toggle', event => {
++    // A close followed by a reopen can arrive as one open-to-open toggle.
++    if (!container.open || event.oldState === 'open') reset();
++  });
+ }
+ 

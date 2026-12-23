@@ -1,0 +1,37 @@
+--- a/compare.mjs
++++ b/compare.mjs
+@@ -10,6 +10,5 @@
+ const {chromium}=createRequire(import.meta.url)('playwright')
+ const pins={
+-  stacked:['d596f16e5fcd5d20','8fac187bec9caf00','42d19afbf8184c97'],
+-  revised:['21ae3d8386809d38','25863204ff63aa5b','42d19afbf8184c97'],
++  fixed:['e2b0ce4b73273f3a','b51e1bf7d1038602','42d19afbf8184c97'],
+ }
+ function read(path,hash){
+@@ -76,4 +75,15 @@
+   if(linked)assert.equal(await p.evaluate(()=>window.__crmUiFrom),'subvaults/crm-ui/')
+   assert.equal(await rows.count(),2)
++  const cdp=await p.context().newCDPSession(p)
++  await cdp.send('Accessibility.enable')
++  async function checkDescription(label,description){
++    const {root}=await cdp.send('DOM.getDocument')
++    const {nodeId}=await cdp.send('DOM.querySelector',{nodeId:root.nodeId,selector:'details[data-path="'+path+'"] summary'})
++    const {nodes}=await cdp.send('Accessibility.getPartialAXTree',{nodeId,fetchRelatives:false})
++    const item=nodes[0]
++    assert.ok(item.properties.some(x=>x.name==='focused'&&x.value.value))
++    assert.ok(item.name.value.includes('Offer two pilot dates')&&item.name.value.includes(label))
++    assert.ok(item.description.value.includes(description))
++  }
+   const source=a[path]
+   const status=p.locator('#task-status')
+@@ -127,8 +137,9 @@
+     assert.ok(await summary.evaluate(el=>el===document.activeElement))
+     assert.equal(await summary.getAttribute('aria-describedby'),'task-status task-comparison')
+-    const special=kind==='normalized'&&build==='revised'
++    const special=kind==='normalized'&&build==='fixed'
+     const label=kind==='exact'?'Same text in this copy':special?'Newlines changed':'File changed'
+     assert.equal(await badge.innerText(),label,name)
+     const description=await note.textContent()
++    await checkDescription(label,description)
+     assert.match(description,kind==='exact'?/Refresh checked/:special?/Only newlines changed.*one final newline/:/task file changed/)
+     await tab('Enter')

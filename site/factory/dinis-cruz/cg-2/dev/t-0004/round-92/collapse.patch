@@ -1,0 +1,21 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -791,11 +791,12 @@
+       const index = list.childElementCount;
+       row.addEventListener('toggle', () => {
+-        if (!row.open) return;
+-        // The by-path checker is independent of the one-open-task rule.
+-        for (const other of list.querySelectorAll(':scope > details[open]')) {
+-          if (other !== row) other.open = false;
++        if (row.open) {
++          // The by-path checker is independent of the one-open-task rule.
++          for (const other of list.querySelectorAll(':scope > details[open]')) {
++            if (other !== row) other.open = false;
++          }
++          if (!row.querySelector('.draft-check')) addDraftComparison(row, path, task.id, index);
+         }
+-        if (!row.querySelector('.draft-check')) addDraftComparison(row, path, task.id, index);
+-        // Folding the previous row moves this title without another focus event.
++        // The title can move on switching or after closing a long task.
+         if (document.activeElement === row.querySelector('summary')) revealOverviewFocus(true);
+       });
