@@ -1,0 +1,21 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -106,5 +106,5 @@
+ .draft-check textarea{display:block;width:100%;margin-block:6px;padding:8px;font:16px/1.4 monospace;color:var(--ink);background:var(--panel);border:1px solid var(--accent);border-radius:6px}
+ /* Leave room for the 44px action row, its gap and focus rings. Keep at least two lines. */
+-.draft-check textarea{max-height:max(4rem,calc(100dvh - var(--nav-h,0px) - 68px))}
++.draft-check textarea{max-height:max(4rem,var(--draft-limit,calc(100dvh - var(--nav-h,0px) - 68px)))}
+ .draft-check .draft-actions{display:flex;flex-wrap:wrap;gap:8px 16px}
+ .draft-check .draft-actions button:first-child{font-weight:600;cursor:pointer;padding:8px 14px;border-radius:8px;border:1px solid var(--accent);color:var(--accent-ink);background:var(--accent)}
+@@ -652,4 +652,11 @@
+   // Scrolling down pins the menu. Its current bottom may still include the page header.
+   const edge = Math.max(top, document.getElementById('nav').getBoundingClientRect().height);
++  // The visual viewport can shrink without changing dvh. Reserve the live
++  // action height (including wraps), the 6px gap and two 8px clearances.
++  const actions = box.querySelector('.draft-actions');
++  if (actions?.clientHeight) {
++    const limit = bottom - edge - actions.getBoundingClientRect().height - 22;
++    box.style.setProperty('--draft-limit', limit + 'px');
++  }
+   const room = control.getBoundingClientRect().top - edge - 8;
+   const overflow = end.getBoundingClientRect().bottom + 8 - bottom;

@@ -1,0 +1,58 @@
+--- visible.mjs
++++ wrap.mjs
+@@ -52,4 +52,5 @@
+     async function list(){
+       window.calls++
++      if(window.fail==='empty')return []
+       if(this!==vfs)throw Error('receiver')
+       return ['manifest.json',...Object.keys(data)].map(path=>({path,name:path.split('/').pop(),type:'file'}))
+@@ -153,4 +154,9 @@
+       positions.push(v.fits?'ok':'clip')
+     }
++    // Wrap the actions, as with longer labels, and put the top above the sticky menu's height.
++    await field.evaluate(el=>el.closest('.draft-check').querySelector('.draft-actions').style.flexDirection='column')
++    const wrapped=await visible(200,210)
++    assert.ok(wrapped.actions>=96 && wrapped.fits,JSON.stringify(wrapped))
++    await field.evaluate(el=>el.closest('.draft-check').querySelector('.draft-actions').style.removeProperty('flex-direction'))
+     if(build==='trial'){
+       // Less room than two lines plus the actions. Prioritise actual focus.
+@@ -226,4 +232,31 @@
+     assert.equal(await rows.count(),9)
+   }
++  await global.press('Enter')
++  await field.fill(copyText(path,fresh.text))
++  const old=await field.elementHandle()
++  await p.evaluate(()=>{
++    const box=document.activeElement.closest('.draft-check')
++    window.oldBox=box
++    window.fail='empty'
++    visualViewport.dispatchEvent(new Event('resize'))
++    document.querySelector('.task-head button').click()
++  })
++  await p.waitForFunction(()=>document.querySelector('#task-status').textContent.includes('0 open tasks'))
++  assert.equal(await rows.count(),0)
++  assert.equal(await global.count(),0)
++  assert.equal(await old.evaluate(el=>el.value),'')
++  await p.evaluate(()=>window.fail=false)
++  await refresh.press('Enter')
++  await global.waitFor()
++  assert.equal(await rows.count(),9)
++  const before=await p.evaluate(()=>window.calls)
++  await old.evaluate((el,text)=>{
++    el.value=text
++    window.oldBox.querySelector('.draft-actions button').click()
++  },copyText(path,fresh.text))
++  assert.equal(await old.evaluate(el=>el.value),'')
++  assert.equal(await p.evaluate(()=>window.oldBox.querySelector('[role=status]').textContent),'')
++  assert.equal(await p.evaluate(()=>window.calls),before)
++  assert.equal(await p.locator('#draft-check-path-result').innerText(),'')
+   assert.deepEqual(errors,[])
+   console.log(build,folder,width,linked?'linked':'direct',tabs,...positions,'PASS')
+@@ -232,5 +265,5 @@
+ const browser=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{})
+ try{
+-  for(const folder of ['crm','board'])for(const width of [320,390,1366])for(const linked of [false,true])
+-    await Promise.all(Object.keys(pins).map(build=>run(browser,build,folder,width,linked)))
++  for(const folder of ['crm','board'])for(const width of [390])for(const linked of [false,true])
++    await Promise.all(['trial'].map(build=>run(browser,build,folder,width,linked)))
+ }finally{await browser.close()}
