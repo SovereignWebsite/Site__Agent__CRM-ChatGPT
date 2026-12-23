@@ -1,0 +1,39 @@
+--- focus.mjs
++++ test-focus.mjs
+@@ -11,7 +11,5 @@
+ const plainViewport=process.argv.includes('--plain')
+ const pins={
+-  fixed:['627c471535a24d95','e8396295c49d39d0','9644d3635fa68c1e'],
+-  trial:['047089b183c38edf','b376f17dea5adc9d','4ad85724b39a8c6b'],
+-  design:['c0545c0afcea2ffe','6e8295348bf8cac4','3228dbd2e19daa6b'],
++  combined:['1048768b55086224','530b965ddd405a38','c18206d265befd0b'],
+ }
+ function read(path,hash){
+@@ -110,5 +108,5 @@
+     assert.ok(await skip.evaluate(el=>el===document.activeElement))
+     const gap=await skip.evaluate(el=>el.getBoundingClientRect().top-document.getElementById('nav').getBoundingClientRect().bottom)
+-    if(build==='fixed')assert.ok(gap>=0,String(gap))
++    if(build==='combined')assert.ok(gap>=0,String(gap))
+     // Queue a resize and activate the shortcut before the animation frame.
+     await skip.evaluate(el=>{
+@@ -198,5 +196,5 @@
+         assert.equal(restored,full)
+       }
+-      if(build==='fixed')assert.ok(during[3]&&after[3],JSON.stringify({type,width,during,after}))
++      if(build==='combined')assert.ok(during[3]&&after[3],JSON.stringify({type,width,during,after}))
+       positions.push(type,normal.fits,spaced.fits,restored===full,during[3],after[3])
+       await tab()
+@@ -220,5 +218,5 @@
+         await frames()
+         const closed=await focusBox()
+-        if(build==='fixed')assert.ok(forward[3]&&closed[3],JSON.stringify({width,forward,closed}))
++        if(build==='combined')assert.ok(forward[3]&&closed[3],JSON.stringify({width,forward,closed}))
+         positions.push(forward[3],closed[3])
+         for(let i=0;i<3;i++)await tab('Shift+Tab')
+@@ -310,5 +308,5 @@
+   if(plainViewport){
+     for(const width of [320,390,1366])for(const linked of [false,true])
+-      await Promise.all(['design','fixed'].map(build=>run(browser,build,'crm',width,linked)))
++      await Promise.all(['combined'].map(build=>run(browser,build,'crm',width,linked)))
+   }else{
+     for(const folder of ['crm','board'])for(const width of [390,1366,320])for(const linked of [false,true])

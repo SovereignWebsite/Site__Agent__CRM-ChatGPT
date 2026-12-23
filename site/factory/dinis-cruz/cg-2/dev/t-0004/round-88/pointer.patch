@@ -1,0 +1,20 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -602,5 +602,5 @@
+     // Rotation can rewrap the menu after the viewport resize.
+     queueOverviewFocus();
+-  }).observe(menu);
++  }).observe(menu, { box: 'border-box' });
+ }
+ // Ask offers a relative path followed by the draft JSON. Compare text only,
+@@ -677,5 +677,9 @@
+   overviewFrame = requestAnimationFrame(() => {
+     overviewFrame = null;
+-    revealOverviewFocus();
++    // A clicked task may retain focus while the reader scrolls elsewhere.
++    // Keep the active text editor usable even when opened by touch.
++    const current = document.activeElement;
++    if (current?.matches(':focus-visible, .draft-check textarea')) revealOverviewFocus();
++    else document.body.style.removeProperty('--draft-tail');
+   });
+ }
