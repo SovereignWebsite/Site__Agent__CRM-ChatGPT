@@ -1,0 +1,42 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -625,6 +625,6 @@
+ // Ask offers a relative path followed by the draft JSON. Compare text only,
+ // without parsing, storing or publishing the paste to the Ask view.
++const draftLines = text => text.replace(/\r\n?/g, '\n').replace(/\n$/, '');
+ function compareTaskText(selectedPath, paste) {
+-  const lines = text => text.replace(/\r\n?/g, '\n').replace(/\n$/, '');
+   const first = paste.indexOf('\n'); // textarea.value uses LF
+   const body = paste.slice(first + 1);
+@@ -640,5 +640,5 @@
+   if (typeof source !== 'string') return 'Source unavailable. Reopen the vault to check the task.';
+   const stage = CRM.TASK_STAGES.find(s => s.id === task.stage).name;
+-  const verdict = lines(source) === lines(body)
++  const verdict = draftLines(source) === draftLines(body)
+     ? 'Draft text matches this copy. A remote save is still unverified.'
+     : 'Text differs. Check the source and its formatting before using this draft.';
+@@ -804,11 +804,15 @@
+   }
+   // Evidence and formatting can change without a new title or timestamp.
+-  function showComparison(row, summary, changed) {
++  function showComparison(row, summary, before, after) {
++    const changed = before !== after;
++    // A pasted draft tolerates newlines. The original source still changed.
++    const newlinesOnly = changed && draftLines(before) === draftLines(after);
+     // A text match in this copy says nothing about a remote save.
+     const note = h('p', { class: changed ? 'msg warn' : 'msg' },
++      newlinesOnly ? 'Only newlines changed in this copy. Compare text ignores line endings and one final newline. Reopen before preparing a new draft.' :
+       changed ? 'The task file changed in this copy. Check the source before using an earlier draft.' :
+         'Refresh checked this copy only. To verify a save, reopen the vault and compare the source file with your draft.');
+     summary.append(h('span', { class: changed ? 'badge warn' : 'badge' },
+-      changed ? 'File changed' : 'Same text in this copy'));
++      newlinesOnly ? 'Newlines changed' : changed ? 'File changed' : 'Same text in this copy'));
+     // Chromium omits descriptions inside a collapsed details element.
+     row.after(h('span', { id: 'task-comparison', hidden: true }, note.textContent));
+@@ -856,5 +860,5 @@
+         const summary = row.querySelector('summary');
+         if (typeof before === 'string' && typeof RAWTEXT[selected] === 'string') {
+-          showComparison(row, summary, before !== RAWTEXT[selected]);
++          showComparison(row, summary, before, RAWTEXT[selected]);
+         }
+         restoreFocus(summary);
