@@ -1,0 +1,55 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -110,5 +110,5 @@
+ .draft-check:focus-within textarea{max-height:max(4rem,var(--draft-limit,100dvh))}
+ /* A short page may run out of scroll space before the actions clear the keyboard. */
+-body:has(.draft-check:focus-within)::after{content:"";display:block;height:var(--draft-tail,0px)}
++body:has(.draft-check:focus-within,.task-index button:focus,.task-list summary:focus)::after{content:"";display:block;height:var(--draft-tail,0px)}
+ .draft-check .draft-actions{display:flex;flex-wrap:wrap;gap:8px 16px}
+ .draft-check .draft-actions button:first-child{font-weight:600;cursor:pointer;padding:8px 14px;border-radius:8px;border:1px solid var(--accent);color:var(--accent-ink);background:var(--accent)}
+@@ -638,15 +638,18 @@
+ // The visible area may shrink after focus, including when a keyboard opens.
+ // One listener per viewport. Never retain rows across a refresh.
++// Tabbing out of the editor can put a summary or the counts shortcut
++// behind the sticky menu, even after the software keyboard closes.
++const draftNeighbors = '.task-index button, .task-list summary';
+ function revealDraft() {
+   const control = document.activeElement;
+   const box = control?.closest('.draft-check');
+-  if (!box) return;
++  if (!box && !control?.matches(draftNeighbors)) return;
+ 
+   // Show the next action or the verdict alongside focus when both fit.
+   // On very short screens the focused control takes priority.
+   let end = control;
+-  const actions = box.querySelector('.draft-actions');
++  const actions = box?.querySelector('.draft-actions');
+   if (control.matches('textarea')) end = actions;
+-  if (control.getAttribute('aria-expanded') === 'false') {
++  if (box && control.getAttribute('aria-expanded') === 'false') {
+     const result = box.querySelector('[role=status]');
+     if (result.textContent) end = result;
+@@ -659,6 +662,6 @@
+   // A software keyboard can reduce the visible area without changing dvh.
+   // Measure the gap and both buttons together, including a wrapped second row.
+-  const buttons = actions.getBoundingClientRect();
+-  if (buttons.height) {
++  const buttons = actions?.getBoundingClientRect();
++  if (buttons?.height) {
+     const field = box.querySelector('textarea').getBoundingClientRect();
+     const reserved = buttons.bottom - field.bottom;
+@@ -677,5 +680,5 @@
+ let draftFrame = null;
+ function queueDraftReveal() {
+-  if (draftFrame !== null || !document.activeElement?.closest('.draft-check')) return;
++  if (draftFrame !== null || !document.activeElement?.closest('.draft-check, ' + draftNeighbors)) return;
+   draftFrame = requestAnimationFrame(() => {
+     draftFrame = null;
+@@ -743,4 +746,7 @@
+   const list = h('div', { class: 'task-list' });
+   const refresh = h('button', { type: 'button', 'aria-describedby': 'task-status' }, 'Refresh tasks');
++  panel.addEventListener('focusin', e => {
++    if (e.target.matches(draftNeighbors)) queueDraftReveal();
++  });
+   const skip = link('Skip to record counts', () => {
+     countHeading.focus({ preventScroll: true });
