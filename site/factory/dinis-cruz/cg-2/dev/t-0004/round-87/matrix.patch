@@ -1,0 +1,43 @@
+--- matrix.mjs
++++ shared-matrix.mjs
+@@ -10,7 +10,5 @@
+ const {chromium}=createRequire(import.meta.url)('playwright')
+ const pins={
+-  resize:['6cd52cff91e3423b','06e8b138901fdcfb','be18a59071374748'],
+-  dev:['de205268de8dd082','b7d544507f64096f','be18a59071374748'],
+-  nav:['8350f86fc50bbcab','6eb623a0132e8084','be18a59071374748'],
++  shared:['06b0ccdcdc6215d1','1c0f86a553472f8b','c18206d265befd0b'],
+ }
+ function read(path,hash){
+@@ -102,4 +100,5 @@
+   for(const locator of controls){
+     await tab('Shift+Tab')
++    if(await active()==='Check a draft by path')await tab('Shift+Tab')
+     await checkStop(locator)
+     baseline.push(await gap())
+@@ -119,9 +118,10 @@
+     assert.ok(await handle.evaluate(el=>el===document.activeElement))
+     steps.push([name,start,rotated,restored])
+-    if(build==='resize')assert.ok([start,rotated,restored].every(fits),JSON.stringify(steps))
++    if(build==='shared')assert.ok([start,rotated,restored].every(fits),JSON.stringify(steps))
+   }
+   await check('count')
+   for(const [i,locator] of controls.entries()){
+     await tab('Shift+Tab')
++    if(await active()==='Check a draft by path')await tab('Shift+Tab')
+     await checkStop(locator)
+     await check(['second','first','skip','refresh'][i])
+@@ -129,4 +129,6 @@
+   await tab()
+   await tab()
++  assert.equal(await active(),'Check a draft by path')
++  await tab()
+   await checkStop(rows.first())
+   await tab('Enter')
+@@ -154,5 +156,5 @@
+     assert.equal(await rows.count(),2)
+     await checkStop(refresh)
+-    if(build==='resize')assert.ok(fits(await gap()),'retry focus')
++    if(build==='shared')assert.ok(fits(await gap()),'retry focus')
+   }
+   assert.deepEqual(errors,[])

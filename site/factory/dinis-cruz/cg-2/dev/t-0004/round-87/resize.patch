@@ -1,0 +1,44 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -586,16 +586,34 @@
+ if (typeof ResizeObserver === 'function') {
+   const menu = document.getElementById('nav');
+-  new ResizeObserver(() => document.documentElement.style.setProperty('--nav-h', `${menu.getBoundingClientRect().height}px`)).observe(menu);
++  new ResizeObserver(() => {
++    document.documentElement.style.setProperty('--nav-h', `${menu.getBoundingClientRect().height}px`);
++    queueOverviewFocus();
++  }).observe(menu);
+ }
+ // Chromium does not scroll a control into view on Shift+Tab when it is in the viewport but under
+ // the sticky menu. Keep the focus ring visible when returning from record counts to the task list.
+-document.addEventListener('focusin', (e) => {
+-  const el = e.target;
++function revealOverviewFocus(el) {
+   if (!(el instanceof HTMLElement) || !el.matches(
+-    '.record-counts + .grid .stat, .task-list summary, .task-index button, .task-head button'
++    '.record-counts, .record-counts + .grid .stat, .task-list summary, .task-index button, .task-head button'
+   )) return;
+-  const below = document.getElementById('nav').getBoundingClientRect().bottom + 8, box = el.getBoundingClientRect();
+-  if (box.top < below) scrollBy(0, box.top - below);
+-});
++  const box = el.getBoundingClientRect();
++  const edge = document.getElementById('nav').getBoundingClientRect().height + 8;
++  const room = box.top - edge;
++  const overflow = box.bottom + 8 - innerHeight;
++  if (room < 0 || overflow > 0) scrollBy(0, Math.min(room, Math.max(0, overflow)));
++}
++document.addEventListener('focusin', e => revealOverviewFocus(e.target));
++
++// Focus may not change when the menu wraps or the window gets shorter.
++// Check the current control after layout, never a row saved before Refresh.
++let overviewFrame = null;
++function queueOverviewFocus() {
++  if (overviewFrame !== null) return;
++  overviewFrame = requestAnimationFrame(() => {
++    overviewFrame = null;
++    revealOverviewFocus(document.activeElement);
++  });
++}
++window.addEventListener('resize', queueOverviewFocus);
+ 
+ function taskPanel(countHeading) {
