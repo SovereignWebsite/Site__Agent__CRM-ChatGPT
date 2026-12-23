@@ -1,0 +1,50 @@
+--- replay.mjs
++++ regress.mjs
+@@ -11,8 +11,6 @@
+ const pointer=process.argv.includes('--pointer')
+ const pins={
+-  resize:['6cd52cff91e3423b','06e8b138901fdcfb','be18a59071374748'],
+-  shared:['06b0ccdcdc6215d1','1c0f86a553472f8b','c18206d265befd0b'],
+-  combined:['1048768b55086224','530b965ddd405a38','c18206d265befd0b'],
+-  latest:['a67e1b96e2e739cf','024fd421469b7d4a','be18a59071374748'],
++  trial:['c8d9e9ae92e9af27','b8ed0eee79e8b152','c18206d265befd0b'],
++  design:['f2de7b3f6ec0592c','7662a538ffd3365d','be18a59071374748'],
+ }
+ function read(path,hash){
+@@ -82,6 +80,6 @@
+   assert.equal(await rows.count(),2)
+   if(pointer){
+-    const corrected=build==='combined'||build==='latest'
+-    const editor=build==='combined'||build==='shared'
++    const corrected=build==='trial'||build==='design'
++    const editor=build==='trial'
+     const calls=await p.evaluate(()=>window.calls)
+     const gap=()=>p.evaluate(()=>{
+@@ -175,5 +173,5 @@
+       assert.ok(await handle.evaluate(el=>el===document.activeElement))
+       steps.push([name,start,rotated,restored])
+-      if(build==='combined'||build==='latest')assert.ok([start,rotated,restored].every(fits),JSON.stringify(steps))
++      if(build==='trial'||build==='design')assert.ok([start,rotated,restored].every(fits),JSON.stringify(steps))
+     }
+     await check('count')
+@@ -186,5 +184,5 @@
+     await tab()
+     await tab()
+-    if(build==='combined'){
++    if(build==='trial'){
+       assert.equal(await active(),'Check a draft by path')
+       await tab()
+@@ -215,5 +213,5 @@
+       assert.equal(await rows.count(),2)
+       await checkStop(refresh)
+-      if(build==='combined'||build==='latest')assert.ok(fits(await gap()),'retry focus')
++      if(build==='trial'||build==='design')assert.ok(fits(await gap()),'retry focus')
+     }
+     assert.deepEqual(errors,[])
+@@ -224,5 +222,5 @@
+ const browser=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{})
+ try{
+-  const builds=pointer?Object.keys(pins):['latest','combined']
++  const builds=pointer?Object.keys(pins):['design','trial']
+   const folders=pointer?['crm']:['crm','board']
+   for(const folder of folders)for(const width of [390,320,1366])for(const linked of [false,true])

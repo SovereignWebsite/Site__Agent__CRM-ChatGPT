@@ -1,0 +1,125 @@
+--- switch.mjs
++++ draft.mjs
+@@ -80,52 +80,78 @@
+   if(linked)assert.equal(await p.evaluate(()=>window.__crmUiFrom),'subvaults/crm-ui/')
+   assert.equal(await rows.count(),2)
+-  const editor=build==='combined'||build==='trial'
+-  const patched=build==='design'||build==='trial'
+   const calls=await p.evaluate(()=>window.calls)
+   const second=rows.nth(1)
+-  const at=async locator=>assert.ok(await locator.evaluate(el=>el===document.activeElement))
+-  const gaps={}
+-  for(const mode of ['Enter','Space','click','tap']){
+-    // Start each switch with both rows closed.
+-    if(await second.evaluate(el=>el.parentElement.open)){
+-      await second.press('Enter')
+-      await frames()
+-    }
+-    await refresh.focus()
+-    await tab()
+-    assert.equal(await active(),'Skip to record counts')
+-    await tab()
+-    if(editor){
+-      assert.equal(await active(),'Check a draft by path')
+-      await tab()
+-    }
+-    await at(summary)
+-    await tab('Enter')
++  const secondRow=p.locator('details[data-path="'+other+'"]')
++  const pathField=p.locator('#draft-check-path textarea')
++  const result=row.locator('[role=status]')
++  const field=row.locator('textarea')
++  const toggle=row.locator('button[aria-expanded]')
++  const visible=async locator=>{
+     await frames()
+-    assert.equal(await row.getAttribute('open'),'')
+-    if(mode==='click'||mode==='tap'){
+-      await second.evaluate(el=>el.scrollIntoView({block:'center'}))
+-      await second[mode]()
++    const box=await locator.evaluate(el=>{
++      const r=el.getBoundingClientRect()
++      return [el===document.activeElement,r.top-document.querySelector('nav').getBoundingClientRect().bottom,
++        innerHeight-r.bottom]
++    })
++    assert.ok(box[0]&&Math.min(box[1],box[2])>=6,JSON.stringify({folder,width,linked,box}))
++  }
++  // The independent path draft must survive a row change but expire on Refresh.
++  await p.getByRole('button',{name:'Check a draft by path'}).press('Enter')
++  const block=path+'\n'+draft.text
++  await pathField.fill(block)
++  for(const compare of [false,true]){
++    await summary.press('Enter')
++    await toggle.press('Enter')
++    await field.fill(path+'\n'+files[path])
++    await tab()
++    if(compare){
++      await tab('Enter')
++      assert.match(await result.innerText(),/matches this copy/)
+     }else{
++      assert.equal(await active(),'Compare text')
+       await tab()
+-      if(editor)await tab()
+-      await at(second)
+-      await tab(mode)
++      assert.equal(await active(),'Cancel')
+     }
+-    await frames()
+-    await at(second)
++    await tab()
++    assert.ok(await second.evaluate(el=>el===document.activeElement))
++    await tab('Enter')
++    await visible(second)
++    assert.ok(await secondRow.evaluate(el=>el.open))
+     assert.equal(await p.locator('.task-list details[open]').count(),1)
+-    const outcome=await second.evaluate(el=>{
+-      const box=el.getBoundingClientRect()
+-      return [el.parentElement.open,box.top-document.querySelector('nav').getBoundingClientRect().bottom,
+-        innerHeight-box.bottom,el.parentElement.innerText]
+-    })
+-    assert.ok(outcome[0]&&outcome[3].includes(other)&&outcome[3].includes('Confirm the review slot'))
+-    gaps[mode]=outcome.slice(1,3)
+-    if(patched)assert.ok(Math.min(...gaps[mode])>=6,JSON.stringify({build,width,mode,gaps}))
++    assert.equal(await field.inputValue(),'')
++    assert.equal(await toggle.getAttribute('aria-expanded'),'false')
++    assert.equal(await result.textContent(),'')
++    assert.equal(await pathField.inputValue(),block)
++    assert.equal(await secondRow.locator('textarea').inputValue(),'')
++    assert.equal(await secondRow.locator('[role=status]').textContent(),'')
+   }
+   assert.equal(await p.evaluate(()=>window.calls),calls)
++  const old=await pathField.elementHandle()
++  await p.evaluate(()=>window.fail='one')
++  await refresh.press('Enter')
++  await p.waitForFunction(()=>document.querySelector('#task-status').textContent.includes('unavailable'))
++  assert.equal(await rows.count(),0)
++  assert.equal(await old.evaluate(el=>el.value),'')
++  assert.equal(await pathField.count(),0)
++  await p.evaluate(()=>window.fail=false)
++  await refresh.press('Enter')
++  await second.waitFor()
++  await visible(second)
++  assert.equal(await rows.count(),2)
++  assert.equal(await pathField.inputValue(),'')
++  assert.equal(await p.locator('#draft-check-path-result').innerText(),'')
++  await p.reload()
++  await summary.waitFor()
++  for(const [text,expected] of [[draft.text,/Text differs/],[fresh.text,/matches this copy/]]){
++    const before=await p.evaluate(()=>window.calls)
++    await p.getByRole('button',{name:'Check a draft by path'}).press('Enter')
++    await pathField.fill(path+'\n'+text)
++    await tab()
++    await tab('Enter')
++    assert.match(await p.locator('#draft-check-path-result').innerText(),expected)
++    assert.equal(await p.evaluate(()=>window.calls),before)
++  }
+   assert.deepEqual(errors,[])
+-  console.log(JSON.stringify({build,folder,width,linked,gaps}))
++  console.log(build,folder,width,linked?'linked':'direct','PASS')
+   await p.close()
+ }
+@@ -133,4 +159,4 @@
+ try{
+   for(const folder of ['crm','board'])for(const width of [320,390,1366])for(const linked of [false,true])
+-    await Promise.all(Object.keys(pins).map(build=>run(browser,build,folder,width,linked)))
++    await run(browser,'trial',folder,width,linked)
+ }finally{await browser.close()}

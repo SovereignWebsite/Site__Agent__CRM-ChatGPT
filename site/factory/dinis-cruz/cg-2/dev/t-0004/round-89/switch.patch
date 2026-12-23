@@ -1,0 +1,21 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -768,10 +768,14 @@
+           ['Next step', unsecret(task.next_step || 'No next step recorded')], ['Updated', unsecret(when(task.updated_at))],
+           ['Source', unsecret(path)]]));
+-      row.addEventListener('toggle', () => {
+-        if (row.open) for (const other of list.children) if (row !== other) other.open = false;
+-      });
+       const index = list.childElementCount;
+       row.addEventListener('toggle', () => {
+-        if (row.open && !row.querySelector('.draft-check')) addDraftComparison(row, path, task.id, index);
++        if (!row.open) return;
++        // The by-path checker is independent of the one-open-task rule.
++        for (const other of list.querySelectorAll(':scope > details[open]')) {
++          if (other !== row) other.open = false;
++        }
++        if (!row.querySelector('.draft-check')) addDraftComparison(row, path, task.id, index);
++        // Folding the previous row moves this title without another focus event.
++        if (document.activeElement === row.querySelector('summary')) revealOverviewFocus();
+       });
+       list.append(row);
