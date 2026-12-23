@@ -1,0 +1,52 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -652,5 +652,9 @@
+ const overviewControls = '.record-counts, .record-counts + .grid .stat, .task-list summary, .task-index button, .task-head button';
+ document.addEventListener('focusin', e => {
+-  if (e.target.matches(overviewControls)) revealOverviewFocus();
++  // Let the mouse release hit the pressed control. The row toggle reveals
++  // the selection after activation. Keep keyboard and text entry visible.
++  if (!e.target.matches(overviewControls) && !e.target.closest('.draft-check')) return;
++  if (e.target.closest('.task-panel') && !e.target.matches(':focus-visible, textarea')) return;
++  revealOverviewFocus();
+ });
+ function revealOverviewFocus(showFields = false) {
+@@ -738,5 +742,4 @@
+     revealOverviewFocus();
+   }
+-  box.addEventListener('focusin', () => revealOverviewFocus());
+   toggle.addEventListener('click', () => {
+     if (!editor.hidden) return finish();
+@@ -786,5 +789,7 @@
+     for (const task of tasks) {
+       const path = V.board_paths.tasks.get(task.id);
+-      const row = h('details', { 'data-path': path },
++      // Native grouping closes the previous row before the next activation.
++      // Retain the toggle fallback for browsers without details grouping.
++      const row = h('details', { name: 'crm-overview-task', 'data-path': path },
+         h('summary', { 'aria-describedby': 'task-status' }, unsecret(task.title || task.id)),
+         kv([['Owner', unsecret(task.owner || 'Unassigned')], ['Stage', unsecret(task.stage)],
+@@ -823,11 +828,5 @@
+     summary.setAttribute('aria-describedby', 'task-status task-comparison');
+     summary.after(note);
+-    // On a short screen, reveal the note without hiding the title under the sticky menu.
+-    row.addEventListener('toggle', () => {
+-      if (!row.open || document.activeElement !== summary) return;
+-      const overflow = note.getBoundingClientRect().bottom + 8 - innerHeight;
+-      const room = summary.getBoundingClientRect().top - document.getElementById('nav').offsetHeight - 8;
+-      if (overflow > 0 && room > 0) scrollBy(0, Math.min(overflow, room));
+-    });
++    // The row reveal already measures through the fields below this note.
+     keepCountVisible();
+   }
+@@ -843,5 +842,9 @@
+   function restoreFocus(target) {
+     const active = document.activeElement;
+-    if (!active || active === document.body || active === refresh) target.focus();
++    if (!active || active === document.body || active === refresh) {
++      target.focus();
++      // Mouse Refresh restores focus after release, possibly without a ring.
++      if (target === document.activeElement && !target.matches(':focus-visible')) revealOverviewFocus();
++    }
+   }
+   refresh.addEventListener('click', async () => {
