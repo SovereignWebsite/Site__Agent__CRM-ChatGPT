@@ -1,0 +1,30 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -791,12 +791,23 @@
+     // Keep taskBoard order and the source path as the selection key.
+     const labels = tasks.map(t => unsecret(t.title || t.id).trim().replace(/\s+/g, ' '));
+-    const counts = new Map();
+-    for (const label of labels) counts.set(label, (counts.get(label) || 0) + 1);
++    const due = tasks.map(t => t.next_step_due ? 'Due ' + day(t.next_step_due) : '');
++    // Normalize comparison keys only. A literal title can already end in a due date.
++    const keys = labels.map(label => label.normalize('NFC'));
++    const headings = keys.map((key, i) => due[i] ? key + ' · ' + due[i] : key);
++    function repeated(values) {
++      const seen = new Set(), duplicates = new Set();
++      for (const value of values) {
++        if (seen.has(value)) duplicates.add(value);
++        seen.add(value);
++      }
++      return duplicates;
++    }
++    const sameTitle = repeated(keys), sameHeading = repeated(headings);
+     for (const [i, task] of tasks.entries()) {
+       const path = V.board_paths.tasks.get(task.id);
+       const label = labels[i];
+       const meta = [];
+-      if (counts.get(label) > 1) meta.push(unsecret(task.id));
+-      if (task.next_step_due) meta.push('Due ' + day(task.next_step_due));
++      if (sameTitle.has(keys[i]) || sameHeading.has(headings[i])) meta.push(unsecret(task.id));
++      if (due[i]) meta.push(due[i]);
+       // Native grouping closes the previous row before the next activation.
+       // Retain the toggle fallback for browsers without details grouping.
