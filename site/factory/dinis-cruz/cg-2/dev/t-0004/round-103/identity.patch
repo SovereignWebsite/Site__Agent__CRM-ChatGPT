@@ -1,0 +1,32 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -839,9 +839,14 @@
+   taskIssues = -1;
+   updateTaskNotice();
+ }
++// The full SG/App shell injects the data vault ID when it builds this frame.
++// A linked UI is code loaded into the frame. Its own ID is not the data source.
++const dataVaultId = () => hasSg() && window.sg.app?.context === 'app' ? window.sg.app.vaultId ?? null : null;
++const openedVaultId = dataVaultId();
+ async function start(trigger) {
+   // Invalidate on intent, even if the next list fails or navigation interrupts it.
+   pauseTasks();
++  if (openedVaultId !== dataVaultId()) throw new Error('Data vault changed during this session');
+   let files, listing;
+   if (hasSg()) {
+     if (!trigger) setSub('Listing the vault…');
+@@ -855,10 +860,12 @@
+     listing = Object.keys(files).map((path) => ({ path, size: files[path].length }));
+   }
+   if (trigger && !trigger.isConnected) return false;
++  if (openedVaultId !== dataVaultId()) throw new Error('Data vault changed during this read');
++  const readModel = entries => CRM.readVault(Object.fromEntries(entries), { vault_id: openedVaultId });
+   let issues = hasSg() ? taskReadIssues(listing, files) : 0;
+   const records = Object.entries(files).filter(([path, t]) => t != null && !taskAttachment(path));
+-  const withoutTasks = () => CRM.readVault(Object.fromEntries(records.filter(([path]) => !taskFile(path))));
+-  let model = issues ? withoutTasks() : CRM.readVault(Object.fromEntries(records));
++  const withoutTasks = () => readModel(records.filter(([path]) => !taskFile(path)));
++  let model = issues ? withoutTasks() : readModel(records);
+   if (hasSg() && !issues) {
+     issues = model.tasks.filter(t => CRM.checkTask(model, t).length).length;
+     if (issues) model = withoutTasks();
