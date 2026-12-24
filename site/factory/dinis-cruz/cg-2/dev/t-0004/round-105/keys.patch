@@ -1,0 +1,132 @@
+--- a/check.mjs
++++ b/check.mjs
+@@ -8,14 +8,14 @@
+ import {createRequire} from 'node:module'
+ import {copy} from './copies.mjs'
+ const {chromium}=createRequire(import.meta.url)('playwright')
+-const fixed=process.argv[2]==='fixed'
+-assert.ok(fixed || process.argv[2]==='trial')
++const focus=process.argv[2]==='focus'
++assert.ok(focus || process.argv[2]==='fixed')
+ const root=process.argv[2]+'/vov'
+ const read=file=>readFileSync(root+'/'+file,'utf8')
+ const hash=file=>createHash('sha256').update(read(file)).digest('hex').slice(0,16)
+ const assets=['crm-ui/index.html','crm-ui/app.js','crm-ui/app.css','loader/index.html'].map(hash)
+-assert.deepEqual(assets,fixed?['e0cbb186d2476df3','fff6920443af5447','dd40c58342c134d5','0409f435dba4d16d']:
+-  ['75f0b9790e9823ff','256577820cf13ed9','be18a59071374748','0409f435dba4d16d'])
++assert.deepEqual(assets,focus?['60d0af65baaafdf4','d32ab869f7d44c3c','dd40c58342c134d5','0409f435dba4d16d']:
++  ['e0cbb186d2476df3','fff6920443af5447','dd40c58342c134d5','0409f435dba4d16d'])
+ const js=read('crm-ui/app.js'), css=read('crm-ui/app.css')
+ 
+ const A='alpha001', B='bravo002'
+@@ -85,7 +85,7 @@
+     return {id:V.vault_id,list,files:Object.fromEntries(list.map(path=>[path,RAWTEXT[path]]))}
+   })
+   const refresh=page=>page.locator('.task-head button').press('Enter')
+-  const page=await open({vaultId:A})
++  let page=await open({vaultId:A})
+   const first=await inspect(page,A)
+   assert.deepEqual(captureTask(crm,first,await current(page),path),base)
+   for(const fail of [[other],[path,other]]){
+@@ -102,24 +102,26 @@
+   const id=await inspect(page,A)
+   const changed=await current(page)
+   assert.throws(()=>previewCaptured(crm,id,changed,base,request),/Stale/)
+-  await page.reload()
++  await page.close()
++  // Each case needs a new frame. A previous retry can change the starting scroll.
++  page=await open({vaultId:A})
+   await inspect(page,A)
+-  const button=page.locator('.task-head button')
+-  const status=page.locator('#task-status')
+-  const notice=page.locator('#ask-task-state')
++  let button=page.locator('.task-head button')
++  let status=page.locator('#task-status')
++  let notice=page.locator('#ask-task-state')
+   const retry='Refresh to try again.'
+   const reopen='The data vault changed. Close this viewer and reopen the intended vault.'
+   const checkBlocked=async(focused)=>{
+     const message=await status.textContent()
+     assert.ok(message.startsWith('Task total unavailable.'))
+-    assert.ok(message.endsWith(fixed?reopen:retry),message)
++    assert.ok(message.endsWith(reopen),message)
+     assert.equal(await notice.textContent(),'Task proposals paused. '+
+-      (fixed?reopen:'Refresh tasks on Overview before asking for a draft.'))
++      reopen)
+     assert.equal(await notice.evaluate(el=>el.hidden),false)
+     assert.equal(await page.locator('.task-list summary').count(),0)
+     assert.equal(await page.evaluate(()=>taskIssues===-1 && taskLoad===null),true)
+     assert.equal(await current(page),null)
+-    assert.equal(await button.getAttribute('aria-disabled'),fixed?'true':null)
++    assert.equal(await button.getAttribute('aria-disabled'),'true')
+     if(focused){
+       await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))))
+       const visible=await button.evaluate(el=>{
+@@ -130,22 +132,57 @@
+       assert.ok(visible,folder+' '+width+' '+surface)
+     }
+   }
++  const measure=async()=>{
++    const reads=await page.evaluate(()=>window.reads)
++    await page.keyboard.press('Tab')
++    assert.equal(await page.evaluate(()=>document.activeElement.dataset.statView),'people')
++    await page.keyboard.press('Shift+Tab')
++    const geometry=()=>button.evaluate(el=>{
++      const box=el.getBoundingClientRect()
++      const menu=document.querySelector('#nav').getBoundingClientRect()
++      return {focused:el===document.activeElement && el.matches(':focus-visible'),
++        gap:box.top-menu.bottom,height:box.height,bottom:innerHeight-box.bottom,
++        side:Math.min(box.left,innerWidth-box.right),reads:window.reads}
++    })
++    const immediate=await geometry()
++    await page.waitForTimeout(550)
++    const settled=await geometry()
++    for(const g of [immediate,settled]){
++      assert.ok(g.focused)
++      assert.equal(g.reads,reads)
++      assert.ok(g.bottom>=0 && g.side>=0)
++    }
++    return [immediate.gap,settled.gap,settled.height]
++  }
+   // A temporary failure of both root aliases should still allow retry.
+   await page.evaluate(()=>{window.offline=true})
+   await refresh(page)
+   assert.ok((await status.textContent()).endsWith(retry))
+   assert.equal(await button.getAttribute('aria-disabled'),null)
++  const retryGap=await measure()
++  assert.ok(retryGap[0]>=8 && retryGap[1]>=8)
+   await page.evaluate(()=>{window.offline=false})
+   await refresh(page)
+   await inspect(page,A)
+ 
++  await page.close()
++  page=await open({vaultId:A})
++  await inspect(page,A)
++  button=page.locator('.task-head button')
++  status=page.locator('#task-status')
++  notice=page.locator('#ask-task-state')
++  assert.equal(await page.evaluate(()=>scrollY),0)
+   await page.evaluate(b=>{window.swap=b},B)
+   await refresh(page)
+   await checkBlocked(true)
+   const reads=await page.evaluate(()=>window.reads)
+   await page.keyboard.press('Enter')
+   await checkBlocked(true)
+-  if(fixed){
++  const blockedGap=await measure()
++  const [firstGap,lastGap,height]=blockedGap
++  if(!focus && width===320)assert.ok(firstGap+height<0 && lastGap+height<0,JSON.stringify(blockedGap))
++  else assert.ok(firstGap>=8 && lastGap>=8,JSON.stringify(blockedGap))
++  if(focus){
+     // Restoring the ID string does not prove the old frame is safe to use.
+     await page.evaluate(a=>{window.swap=null;window.sg.app.vaultId=a},A)
+     await page.keyboard.press('Space')
+@@ -185,7 +222,7 @@
+     await unknown.close()
+   }
+   assert.deepEqual(errors,[])
+-  return {folder,width,surface,recovery:fixed?'reopen':'retry loop'}
++  return {folder,width,surface,retryGap,blockedGap}
+ }
+ try{
+   for(const folder of ['crm','board'])for(const width of [320,390,1366]){

@@ -1,0 +1,17 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -589,10 +589,12 @@
+   new ResizeObserver(() => document.documentElement.style.setProperty('--nav-h', `${menu.getBoundingClientRect().height}px`)).observe(menu);
+ }
+ // Chromium does not scroll a control into view on Shift+Tab when it is in the viewport but under
+-// the sticky menu, so a count could take focus out of sight. Move it just below the menu instead.
++// the sticky menu. Include the keyboard stop for reopening a changed vault.
+ document.addEventListener('focusin', (e) => {
+   const el = e.target;
+-  if (!(el instanceof HTMLElement) || !el.matches('.record-counts + .grid .stat')) return;
++  if (!(el instanceof HTMLElement) || !el.matches(
++    '.record-counts + .grid .stat, .task-head button[aria-disabled="true"]:focus-visible'
++  )) return;
+   const below = document.getElementById('nav').getBoundingClientRect().bottom + 8, box = el.getBoundingClientRect();
+   if (box.top < below) scrollBy(0, box.top - below);
+ });
