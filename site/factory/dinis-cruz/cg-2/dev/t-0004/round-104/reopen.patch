@@ -1,0 +1,96 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -111,6 +111,7 @@
+ .task-panel p{margin:8px 0 12px}
+ .task-head button,.task-list summary{min-height:44px;font:600 15px/1.45 system-ui;cursor:pointer;padding:10px 12px}
+ .task-head button{border:1px solid var(--accent);border-radius:8px;color:var(--accent);background:var(--panel)}
++.task-head button[aria-disabled="true"]{cursor:default;color:var(--ink);border-color:currentColor}
+ .task-list summary{border-top:1px solid var(--line);color:var(--accent)}
+ .task-panel :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+ .task-panel :is(summary,button){scroll-margin-block:32vh}
+@@ -607,10 +608,20 @@
+   });
+   panel.append(h('div', { class: 'task-head' }, h('h2', { id: 'task-heading' }, 'Open tasks'), refresh),
+     h('div', { class: 'task-index' }, status, skip), list);
+-  if (taskIssues) {
++  function showReadFailure() {
+     status.className = 'msg warn';
++    if (reopenRequired) {
++      status.textContent = 'Task total unavailable. ' + reopenMessage;
++      // Keep the recovery guidance reachable by keyboard after the interrupted read.
++      refresh.setAttribute('aria-disabled', 'true');
++      refresh.textContent = 'Refresh unavailable';
++      return;
++    }
+     status.textContent = taskIssues < 0 ? 'Task total unavailable. The read did not finish. Refresh to try again.' :
+       'Task total unavailable. ' + (taskIssues === 1 ? 'One file needs review.' : taskIssues + ' files need review.') + ' Refresh to try again.';
++  }
++  if (taskIssues) {
++    showReadFailure();
+   } else {
+     const tasks = CRM.taskBoard(V, NOW).filter(t => t.open);
+     status.textContent = tasks.length === 1 ? '1 open task in the listed files.' : tasks.length + ' open tasks in the listed files.';
+@@ -635,6 +646,7 @@
+     if (!active || active === document.body || active === refresh) target.focus();
+   }
+   refresh.addEventListener('click', async () => {
++    if (reopenRequired) { showReadFailure(); return; }
+     const selected = list.querySelector('details[open]')?.dataset.path || panel.dataset.restore;
+     refresh.disabled = true;
+     list.replaceChildren();
+@@ -652,9 +664,8 @@
+     } catch {
+       if (!refresh.isConnected) return;
+       pauseTasks();
+-      if (selected) panel.dataset.restore = selected;
+-      status.className = 'msg warn';
+-      status.textContent = 'Task total unavailable. The read did not finish. Refresh to try again.';
++      if (selected && !reopenRequired) panel.dataset.restore = selected;
++      showReadFailure();
+       refresh.disabled = false;
+       restoreFocus(refresh);
+       // A longer error can push the focused count below a short viewport.
+@@ -831,7 +842,8 @@
+   if (!notice) return;
+   notice.hidden = !taskIssues;
+   notice.className = 'ask-earlier';
+-  notice.textContent = taskIssues ? 'Task proposals paused. Refresh tasks on Overview before asking for a draft.' : '';
++  notice.textContent = taskIssues ? 'Task proposals paused. ' +
++    (reopenRequired ? reopenMessage : 'Refresh tasks on Overview before asking for a draft.') : '';
+ }
+ function pauseTasks() {
+   taskLoad?.abort();
+@@ -843,14 +855,22 @@
+ // A linked UI is code loaded into the frame. Its own ID is not the data source.
+ const dataVaultId = () => hasSg() && window.sg.app?.context === 'app' ? window.sg.app.vaultId ?? null : null;
+ const openedVaultId = dataVaultId();
++const reopenMessage = 'The data vault changed. Close this viewer and reopen the intended vault.';
++let reopenRequired = false;
++function checkDataVault() {
++  if (reopenRequired || dataVaultId() !== openedVaultId) {
++    reopenRequired = true;
++    throw new Error(reopenMessage);
++  }
++}
+ async function start(trigger) {
+   // Invalidate on intent, even if the next list fails or navigation interrupts it.
+   pauseTasks();
+-  if (openedVaultId !== dataVaultId()) throw new Error('Data vault changed during this session');
++  checkDataVault();
+   let files, listing;
+   if (hasSg()) {
+     if (!trigger) setSub('Listing the vault…');
+-    listing = await listAll();
++    try { listing = await listAll(); } finally { checkDataVault(); }
+     const paths = listing.filter((f) => wanted(f.path) && !(f.size != null && f.size > 5 * 1024 * 1024)).map((f) => f.path);
+     if (!trigger) setSub(`Reading ${paths.length} records…`);
+     files = await readSome(paths, (d, n) => !trigger && setSub(`Reading records… ${d} of ${n}`));
+@@ -860,7 +880,7 @@
+     listing = Object.keys(files).map((path) => ({ path, size: files[path].length }));
+   }
+   if (trigger && !trigger.isConnected) return false;
+-  if (openedVaultId !== dataVaultId()) throw new Error('Data vault changed during this read');
++  checkDataVault();
+   const readModel = entries => CRM.readVault(Object.fromEntries(entries), { vault_id: openedVaultId });
+   let issues = hasSg() ? taskReadIssues(listing, files) : 0;
+   const records = Object.entries(files).filter(([path, t]) => t != null && !taskAttachment(path));
