@@ -1,0 +1,92 @@
+--- a/counts.mjs
++++ b/counts.mjs
+@@ -1,2 +1,3 @@
++import {queue} from './queue.mjs'
+ // Chromium, synthetic records, no live host. Pass a VoV build directory.
+ import assert from 'node:assert/strict'
+@@ -7,6 +8,7 @@
+ import {copy} from './copies.mjs'
+ const {chromium}=createRequire(import.meta.url)('playwright')
+-const [root,mode]=process.argv.slice(2)
+-assert.ok(root&&['baseline','round98','check','observe'].includes(mode),'Usage: node counts.mjs <vov-directory> baseline|round98|check|observe')
++const [root,mode,input='mouse']=process.argv.slice(2)
++assert.ok(root&&['baseline','round98','check','observe'].includes(mode),'Usage: node counts.mjs <vov-directory> baseline|round98|check|observe [mouse|touch]')
++assert.ok(['mouse','touch'].includes(input))
+ const read=file=>readFileSync(root+'/'+file,'utf8')
+ const hash=file=>createHash('sha256').update(read(file)).digest('hex').slice(0,16)
+@@ -31,4 +33,10 @@
+     files['manifest.json']=JSON.stringify({schema:'crm.vault/1',name:'Example',owner:'Example',synthetic:true,layout:'board/1',...Object.fromEntries(Array.from({length:20},(_,i)=>['example'+i,'Synthetic']))})
+     window.calls=0
++    // Capture only phase, scroll offset and whether the event hit People.
++    for(const type of ['pointerdown','pointerup','mousedown','focusin','mouseup','click']){
++      document.addEventListener(type,event=>{
++        if(window.trace)window.trace.push([type,scrollY,!!event.target.closest('[data-stat-view="people"]')])
++      },true)
++    }
+     window.sg={app:{writable:false},vfs:{
+       async list(){window.calls++;return Object.keys(files).map(path=>({path,name:path.split('/').pop(),type:'file'}))},
+@@ -67,13 +75,23 @@
+     },{edge,inset})
+     assert.ok(pos.hit&&Math.abs(pos.gap-gap)<1,JSON.stringify({width,edge,gap,pos}))
+-    await page.mouse.move(pos.x,pos.y)
+-    await page.mouse.down()
+-    await frames()
+-    const held=await first.evaluate((el,{x,y})=>({y:scrollY,hit:el.contains(document.elementFromPoint(x,y))}),pos)
+-    await page.mouse.up()
++    await page.evaluate(()=>{window.trace=[]})
++    if(input==='touch')await page.touchscreen.tap(pos.x,pos.y)
++    else{
++      await page.mouse.move(pos.x,pos.y)
++      await page.mouse.down()
++      await frames()
++      await page.mouse.up()
++    }
+     await frames()
++    const trace=await page.evaluate(()=>{const t=window.trace;window.trace=null;return t})
+     const destination=await view()
+     assert.ok(['people','overview'].includes(destination))
+-    cases.push({edge,gap,inset,delta:held.y-pos.before,hit:held.hit,opened:destination==='people'})
++    const phase=type=>trace.find(e=>e[0]===type)
++    assert.ok(phase('pointerdown')?.[2]&&phase('mousedown')?.[2],JSON.stringify(trace))
++    const delta=phase('mouseup')[1]-pos.before
++    const hit=phase('mouseup')[2]
++    const opened=destination==='people'
++    assert.equal(phase('click')?.[2]??false,opened)
++    cases.push({edge,gap,inset,delta,hit,opened,trace})
+     if(destination==='people')await page.locator('nav [data-view="overview"]').click()
+   }
+@@ -94,7 +112,8 @@
+   assert.equal(await view(),'people')
+   assert.equal(await page.evaluate(()=>window.calls),reads)
++  const recovery=await queue(page,folder,frames)
+   assert.deepEqual(errors,[])
+   await page.close()
+-  return {folder,width,linked,cases,visible,assets}
++  return {folder,width,linked,input,cases,visible,assets,recovery}
+ }
+ const browser=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{})
+@@ -108,10 +127,22 @@
+ assert.equal(results.length,12)
+ const all=results.flatMap(r=>r.cases)
+-console.error(mode,all.filter(c=>c.opened).length+'/72 opened People,',
+-  all.filter(c=>c.delta!==0).length+' moved while held, 12/12 keyboard passes')
++console.error(mode,input,all.filter(c=>c.opened).length+'/72 opened People,',
++  all.filter(c=>c.delta!==0).length+' scrolled by mouseup, 12/12 keyboard passes')
+ for(const {cases} of results){
+   if(mode==='baseline'||mode==='round98'){
+     const old=mode==='baseline'
+     const opens=[false,true,false,true,old,true]
++    for(const c of cases){
++      const [down]=c.trace
++      const expected=input==='touch'
++        ? ['pointerdown','pointerup','mousedown','focusin','mouseup','click']
++        : ['pointerdown','mousedown','focusin','pointerup','mouseup','click']
++      assert.deepEqual(c.trace.map(e=>e[0]),expected)
++      for(const [phase,y,onTarget] of c.trace){
++        const after=['mouseup','click'].includes(phase)||(input==='mouse'&&phase==='pointerup')
++        assert.equal(y-down[1],after?c.delta:0)
++        assert.equal(onTarget,after?c.opened:true)
++      }
++    }
+     assert.deepEqual(cases.map(c=>c.opened),opens)
+     assert.deepEqual(cases.map(c=>c.hit),opens)
