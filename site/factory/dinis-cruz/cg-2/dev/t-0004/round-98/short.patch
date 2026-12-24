@@ -1,0 +1,28 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -717,5 +717,5 @@
+   const id = 'draft-check-' + index;
+   const result = h('p', { id: id + '-result', role: 'status' });
+-  // Both editors can be open. Describe each control with its own visible toggle.
++  // The field description includes the visible toggle and the paste instructions.
+   const scope = id + '-toggle';
+   const toggle = h('button', { id: scope, type: 'button', class: 'link', 'aria-controls': id,
+@@ -726,12 +726,11 @@
+   const input = h('textarea', { rows: 4, 'aria-describedby': scope + ' ' + hint.id, spellcheck: 'false',
+     autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off' });
+-  // A button list may omit descriptions. Read the visible action first,
+-  // followed by its toggle, without repeating the scope as a description.
+-  function action(suffix, label, className) {
+-    const key = id + '-' + suffix;
+-    return h('button', { type: 'button', id: key, class: className, 'aria-labelledby': key + ' ' + scope }, label);
++  // Keep the visible action first in button lists, without repeating the toggle.
++  const context = path ? ' for ' + unsecret(taskId) : ' by path';
++  function action(label, className) {
++    return h('button', { type: 'button', class: className, 'aria-label': label + context }, label);
+   }
+-  const compare = action('compare', 'Compare text');
+-  const cancel = action('cancel', 'Cancel', 'link');
++  const compare = action('Compare text');
++  const cancel = action('Cancel', 'link');
+   const editor = h('div', { id, hidden: true }, hint,
+     h('label', {}, 'Paste the path from Ask on line 1 and the JSON below it', input),

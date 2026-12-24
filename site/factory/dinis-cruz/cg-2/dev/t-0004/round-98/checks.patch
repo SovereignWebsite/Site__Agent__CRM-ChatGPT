@@ -1,0 +1,113 @@
+--- a/unicode.mjs
++++ b/unicode.mjs
+@@ -14,4 +14,5 @@
+   design:['7d6030b0f2cae9e0','1f7e8ff5a21fa506','7ec5a260c17e5785'],
+   trial:['e047b3bed51afb41','b753616e304599ca','7ec5a260c17e5785'],
++  short:['9f567abe344bfa20','7f7cc1eda8eb392c','7ec5a260c17e5785'],
+   named:['8e385755b07d3ef5','097f1beedfc522b3','7ec5a260c17e5785'],
+   scoped:['28f00c88a1f4e837','a71d244aa2f4140b','7ec5a260c17e5785'],
+@@ -147,5 +148,5 @@
+   await check('controlCase',pair(composed,composed.toUpperCase()),false)
+   await check('controlNumber',pair('Review ①','Review 1'),false)
+-  await check('literalDate',pair(title,title+' · Due '+date,date,null),['trial','scoped','named'].includes(build))
++  await check('literalDate',pair(title,title+' · Due '+date,date,null),['trial','scoped','named','short'].includes(build))
+   await check('accent',a,normalized)
+ 
+@@ -179,9 +180,51 @@
+   assert.equal(await p.evaluate(()=>window.calls),before)
+   const buttons=await contexts({p,cdp,build,b,path,other,row,sibling,tab,frames,reload,focused})
++  // Insert an earlier task with the same visible title. The selected path
++  // must survive even though its position and control IDs have changed.
++  const inserted=other.replace('t-0043','t-0041')
++  const expanded={
++    [inserted]:make(other,'2026-12-22',{id:'t-0041',title:decomposed}),
++    ...b
++  }
++  await reload(expanded)
++  assert.equal(await rows.count(),3)
++  assert.ok(await focused(sibling.locator('summary')))
++  assert.ok(await focused(rows.nth(2)))
++  await tab('Space')
++  await frames()
++  assert.equal(await sibling.locator('dd').last().innerText(),other)
++  await sibling.locator('button[aria-expanded]').press('Enter')
++  const action=build==='short'?'Compare text for t-0043':'Compare text Compare a draft · t-0043'
++  await sibling.locator('textarea').fill(other+'\n'+b[other])
++  await p.getByRole('button',{name:action,exact:true}).press('Enter')
++  assert.match(await sibling.locator('[role=status]').innerText(),/matches this copy/)
++  // Switch both records to the other supported root, byte for byte.
++  // A draft for the old path must not resolve by ID, position or title.
++  const swap=key=>key.replace(/^[^/]+/,folder==='crm'?'board':'crm')
++  const shifted=Object.fromEntries(Object.entries(b).map(([key,text])=>[swap(key),text]))
++  const inputAtNewRoot={files:shifted,list:Object.keys(shifted)}
++  const intent={...request,path:other,baseText:b[other]}
++  assert.throws(()=>previewTitle(crm,inputAtNewRoot,intent),/Target absent/)
++  assert.equal(previewTitle(crm,inputAtNewRoot,{...intent,path:swap(other)}).path,swap(other))
++  await reload(shifted)
++  assert.equal(await rows.count(),2)
++  assert.ok(await focused(refresh))
++  assert.match(await p.locator('#task-selection').innerText(),/No open task/)
++  assert.equal(await p.locator('.task-list details[open],#task-comparison').count(),0)
++  const reads=await p.evaluate(()=>window.calls)
++  for(const [key,verdict] of [[other,/No current task/],[swap(other),/matches this copy/]]){
++    await p.getByRole('button',{name:'Check a draft by path'}).press('Enter')
++    await p.locator('#draft-check-path textarea').fill(key+'\n'+b[other])
++    await tab()
++    await tab('Enter')
++    await frames()
++    assert.match(await p.locator('#draft-check-path-result').innerText(),verdict)
++  }
++  assert.equal(await p.evaluate(()=>window.calls),reads)
+   assert.deepEqual(errors,[])
+-  console.log(JSON.stringify({build,folder,width,linked,distinct,buttons,reordered:true,staleRejected:true}))
++  console.log(JSON.stringify({build,folder,width,linked,distinct,buttons,inserted:true,oldPathRejected:true,reordered:true,staleRejected:true}))
+   await p.close()
+ }
+-const builds=process.argv.length>2?process.argv.slice(2):['scoped','named']
++const builds=process.argv.length>2?process.argv.slice(2):['named','short']
+ const browser=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{})
+ try{
+--- a/contexts.mjs
++++ b/contexts.mjs
+@@ -4,5 +4,9 @@
+ // Two editors share the same control labels and can be open together.
+ export async function contexts({p,cdp,build,b,path,other,row,sibling,tab,frames,reload,focused}){
+-  const named=build==='named'
++  const short=build==='short'
++  const named=short||build==='named'
++  const actionName=(label,scope)=>short
++    ? label+(scope==='Check a draft by path'?' by path':' for '+scope.split(' · ')[1])
++    : label+' '+scope
+   const byPath=p.locator('#draft-check-path')
+   const shared=byPath.locator('textarea')
+@@ -34,5 +38,5 @@
+       for(const [pair,context] of [[global,'Check a draft by path'],[local,expected]]){
+         if(named&&action){
+-          assert.deepEqual(pair,[name+' '+context,''])
++          assert.deepEqual(pair,[actionName(name,context),''])
+           // Resolve the action across the page, without a parent selector.
+           const button=p.getByRole('button',{name:pair[0],exact:true})
+@@ -48,6 +52,8 @@
+       /^(Compare text|Cancel)( |$)/.test(n.name.value)).map(n=>n.name.value)
+     const want=['Check a draft by path',expected].flatMap(scope=>
+-      ['Compare text','Cancel'].map(label=>named?label+' '+scope:label))
++      ['Compare text','Cancel'].map(label=>named?actionName(label,scope):label))
+     assert.deepEqual(actions.sort(),want.sort())
++    assert.equal(new Set(actions).size,4)
++    if(short)assert.ok(actions.every(label=>label.split('Compare').length<=2))
+   }
+ 
+@@ -75,5 +81,5 @@
+     await field.fill(other+'\n'+b[other])
+     if(action==='Escape')await tab('Escape')
+-    else if(named)await p.getByRole('button',{name:'Cancel Compare a draft · t-0043',exact:true}).press('Enter')
++    else if(named)await p.getByRole('button',{name:actionName('Cancel','Compare a draft · t-0043'),exact:true}).press('Enter')
+     else await sibling.getByRole('button',{name:'Cancel',exact:true}).press('Enter')
+     assert.ok(await focused(toggle(sibling)))
+@@ -81,5 +87,5 @@
+     assert.equal(await shared.inputValue(),paste)
+   }
+-  if(named)await p.getByRole('button',{name:'Compare text Check a draft by path',exact:true}).press('Enter')
++  if(named)await p.getByRole('button',{name:actionName('Compare text','Check a draft by path'),exact:true}).press('Enter')
+   else await byPath.getByRole('button',{name:'Compare text',exact:true}).press('Enter')
+   assert.match(await p.locator('#draft-check-path-result').innerText(),/t-0042 .*matches this copy/)
