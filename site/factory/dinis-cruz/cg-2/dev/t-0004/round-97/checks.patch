@@ -1,0 +1,108 @@
+--- a/unicode.mjs
++++ b/unicode.mjs
+@@ -14,4 +14,5 @@
+   design:['7d6030b0f2cae9e0','1f7e8ff5a21fa506','7ec5a260c17e5785'],
+   trial:['e047b3bed51afb41','b753616e304599ca','7ec5a260c17e5785'],
++  named:['8e385755b07d3ef5','097f1beedfc522b3','7ec5a260c17e5785'],
+   scoped:['28f00c88a1f4e837','a71d244aa2f4140b','7ec5a260c17e5785'],
+ }
+@@ -53,4 +54,14 @@
+   assert.equal(JSON.parse(fresh.text).next_step_due,date)
+   assert.equal(JSON.parse(fresh.text).x_evidence.revision,'r2')
++  // A second correction under the same evidence revision and timestamp.
++  const revise=note=>({...b,[path]:JSON.stringify({...JSON.parse(b[path]),
++    x_evidence:{...JSON.parse(b[path]).x_evidence,note}},null,2)+'\n'})
++  const first=revise('Check Thursday')
++  const second=revise('Thursday ruled out')
++  const reviewed=preview(first,first[path])
++  assert.equal(JSON.parse(reviewed.text).x_evidence.note,'Check Thursday')
++  assert.throws(()=>preview(second,first[path]),/Stale/)
++  const reopened=JSON.parse(preview(second,second[path]).text)
++  assert.deepEqual(reopened.x_evidence,JSON.parse(second[path]).x_evidence)
+   await p.addInitScript(({a,other,js,css})=>{
+     window.data=a
+@@ -136,5 +147,5 @@
+   await check('controlCase',pair(composed,composed.toUpperCase()),false)
+   await check('controlNumber',pair('Review ①','Review 1'),false)
+-  await check('literalDate',pair(title,title+' · Due '+date,date,null),['trial','scoped'].includes(build))
++  await check('literalDate',pair(title,title+' · Due '+date,date,null),['trial','scoped','named'].includes(build))
+   await check('accent',a,normalized)
+ 
+@@ -167,10 +178,10 @@
+   }
+   assert.equal(await p.evaluate(()=>window.calls),before)
+-  const described=await contexts({p,cdp,build,b,path,other,row,sibling,tab,frames,reload,focused})
++  const buttons=await contexts({p,cdp,build,b,path,other,row,sibling,tab,frames,reload,focused})
+   assert.deepEqual(errors,[])
+-  console.log(JSON.stringify({build,folder,width,linked,distinct,described,reordered:true,staleRejected:true}))
++  console.log(JSON.stringify({build,folder,width,linked,distinct,buttons,reordered:true,staleRejected:true}))
+   await p.close()
+ }
+-const builds=process.argv.length>2?process.argv.slice(2):['trial','scoped']
++const builds=process.argv.length>2?process.argv.slice(2):['scoped','named']
+ const browser=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{})
+ try{
+--- a/contexts.mjs
++++ b/contexts.mjs
+@@ -4,5 +4,5 @@
+ // Two editors share the same control labels and can be open together.
+ export async function contexts({p,cdp,build,b,path,other,row,sibling,tab,frames,reload,focused}){
+-  const scoped=build==='scoped'
++  const named=build==='named'
+   const byPath=p.locator('#draft-check-path')
+   const shared=byPath.locator('textarea')
+@@ -11,5 +11,5 @@
+   const paste=path+'\n'+b[path]
+   const calls=()=>p.evaluate(()=>window.calls)
+-  let distinct=0
++  let buttons=0
+   async function inspect(task,key){
+     const expected='Compare a draft · '+JSON.parse(b[key]).id
+@@ -31,9 +31,23 @@
+       const local=await read('details[data-path="'+key+'"] '+selector)
+       const hint=selector==='textarea'?'Reopen the vault first. This compares only the open copy. Line endings and one final newline are ignored.':''
++      const action=selector!=='textarea'
+       for(const [pair,context] of [[global,'Check a draft by path'],[local,expected]]){
+-        assert.deepEqual(pair,[name,scoped?[context,hint].filter(Boolean).join(' '):hint])
++        if(named&&action){
++          assert.deepEqual(pair,[name+' '+context,''])
++          // Resolve the action across the page, without a parent selector.
++          const button=p.getByRole('button',{name:pair[0],exact:true})
++          assert.equal(await button.count(),1)
++          assert.equal(await button.innerText(),name)
++        }else assert.deepEqual(pair,[name,[context,hint].filter(Boolean).join(' ')])
+       }
+-      if(global[1]!==local[1])distinct++
++      if(action&&global[0]!==local[0])buttons++
+     }
++    // A button list omits descriptions, hidden rows and text fields.
++    const {nodes}=await cdp.send('Accessibility.getFullAXTree')
++    const actions=nodes.filter(n=>!n.ignored&&n.role.value==='button'&&
++      /^(Compare text|Cancel)( |$)/.test(n.name.value)).map(n=>n.name.value)
++    const want=['Check a draft by path',expected].flatMap(scope=>
++      ['Compare text','Cancel'].map(label=>named?label+' '+scope:label))
++    assert.deepEqual(actions.sort(),want.sort())
+   }
+ 
+@@ -61,4 +75,5 @@
+     await field.fill(other+'\n'+b[other])
+     if(action==='Escape')await tab('Escape')
++    else if(named)await p.getByRole('button',{name:'Cancel Compare a draft · t-0043',exact:true}).press('Enter')
+     else await sibling.getByRole('button',{name:'Cancel',exact:true}).press('Enter')
+     assert.ok(await focused(toggle(sibling)))
+@@ -66,5 +81,6 @@
+     assert.equal(await shared.inputValue(),paste)
+   }
+-  await byPath.getByRole('button',{name:'Compare text',exact:true}).press('Enter')
++  if(named)await p.getByRole('button',{name:'Compare text Check a draft by path',exact:true}).press('Enter')
++  else await byPath.getByRole('button',{name:'Compare text',exact:true}).press('Enter')
+   assert.match(await p.locator('#draft-check-path-result').innerText(),/t-0042 .*matches this copy/)
+   assert.equal(await calls(),start)
+@@ -92,5 +108,5 @@
+   await frames()
+   for(const control of [shared,field])assert.equal(await control.inputValue(),'')
+-  assert.equal(distinct,scoped?9:0)
+-  return distinct
++  assert.equal(buttons,named?6:0)
++  return buttons
+ }

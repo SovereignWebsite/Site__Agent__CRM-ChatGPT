@@ -1,0 +1,17 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -726,6 +726,12 @@
+   const input = h('textarea', { rows: 4, 'aria-describedby': scope + ' ' + hint.id, spellcheck: 'false',
+     autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off' });
+-  const compare = h('button', { type: 'button', 'aria-describedby': scope }, 'Compare text');
+-  const cancel = h('button', { type: 'button', class: 'link', 'aria-describedby': scope }, 'Cancel');
++  // A button list may omit descriptions. Read the visible action first,
++  // followed by its toggle, without repeating the scope as a description.
++  function action(suffix, label, className) {
++    const key = id + '-' + suffix;
++    return h('button', { type: 'button', id: key, class: className, 'aria-labelledby': key + ' ' + scope }, label);
++  }
++  const compare = action('compare', 'Compare text');
++  const cancel = action('cancel', 'Cancel', 'link');
+   const editor = h('div', { id, hidden: true }, hint,
+     h('label', {}, 'Paste the path from Ask on line 1 and the JSON below it', input),
