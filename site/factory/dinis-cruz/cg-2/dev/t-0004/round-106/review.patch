@@ -1,0 +1,44 @@
+--- a/title-preview.mjs
++++ b/title-preview.mjs
+@@ -131,3 +131,41 @@
+         'Draft and reference disagree')
+   return input[path] === text ? 'same text' : 'different text'
+ }
++
++// Add to the round 102 preview module. current() supplies a synchronous read
++// from this frame, with the viewer's own taskLoad.signal. No host calls here.
++export function beginTitleReview(crm, current, path) {
++  const source = current()
++  const signal = source?.signal
++  if (!(signal instanceof AbortSignal) || signal.aborted) throw new Error('Task read unavailable')
++  const id = source.id
++  const base = captureTask(crm, id, source, path)
++
++  // Keep identity and the original bytes local. A later read with identical
++  // files can be compared independently but cannot resume this review.
++  let expired = false
++  function expire() {
++    expired = true
++    throw new Error('Task review expired')
++  }
++  function preview(change) {
++    if (expired || signal.aborted) expire()
++    let latest
++    try { latest = current() } catch { expire() }
++    if (latest?.signal !== signal || signal.aborted || latest.id !== id ||
++        latest.files?.[path] !== base.baseText) expire()
++    let model
++    try { model = resolveTask(crm, id, latest, path, base.ref) }
++    catch (error) { expired = true; throw error }
++    // Never silently rebase an old request or a pasted draft on a new selection.
++    check(change && Object.keys(change).every(k => ['title', 'by', 'at'].includes(k)),
++          'Expected only title, by and at')
++    const {title, by, at} = change
++    check(typeof title === 'string' && title.trim(), 'Title required')
++    const draft = buildTitle(crm, model.input, model.vault,
++      {path, baseText: base.baseText, title, by, at})
++    if (signal.aborted) expire()
++    return Object.freeze({ref: base.ref, ...draft})
++  }
++  return Object.freeze({ref: base.ref, path, preview})
++}

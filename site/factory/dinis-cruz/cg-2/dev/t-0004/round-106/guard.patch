@@ -1,0 +1,111 @@
+--- a/check.mjs
++++ b/check.mjs
+@@ -1,3 +1,4 @@
++import {inlineModel} from './dev/crm/vault-app/build.mjs'
+ import * as crm from './dev/crm/model/crm.mjs'
+ import {captureTask,previewCaptured,compareCaptured} from './title-preview.mjs'
+ // Chromium, synthetic records, no live host.
+@@ -8,6 +9,7 @@
+ import {createRequire} from 'node:module'
+ import {copy} from './copies.mjs'
+ const {chromium}=createRequire(import.meta.url)('playwright')
++const previewModule=inlineModel(readFileSync('title-preview.mjs','utf8'))
+ const focus=process.argv[2]==='focus'
+ assert.ok(focus || process.argv[2]==='fixed')
+ const root=process.argv[2]+'/vov'
+@@ -88,10 +90,69 @@
+   let page=await open({vaultId:A})
+   const first=await inspect(page,A)
+   assert.deepEqual(captureTask(crm,first,await current(page),path),base)
++  // Use the same model, signal and in-memory records as the synthetic viewer.
++  await page.addScriptTag({content:'window.previewApi=(()=>{'+previewModule+'})()'})
++  await page.evaluate(({path,request})=>{
++    window.snapshot=()=>{
++      if(taskIssues || !taskLoad || !V.vault_id || V.vault_id!==window.sg.app.vaultId)return null
++      return {id:V.vault_id,list:ALL.map(f=>f.path),files:RAWTEXT,signal:taskLoad.signal}
++    }
++    const {title,by,at}=request
++    window.startReview=()=>previewApi.beginTitleReview(CRM,snapshot,path)
++    window.oldReview=startReview()
++    window.tryReview=review=>{
++      const before=window.reads
++      try{
++        const draft=review.preview({title,by,at})
++        return JSON.parse(draft.text).x_evidence.revision
++      }catch(e){return e.message}
++      finally{if(window.reads!==before)throw Error('unexpected host read')}
++    }
++    window.originalBase=previewApi.captureTask(CRM,V.vault_id,snapshot(),path)
++    window.restoreCheck=()=>previewApi.previewCaptured(CRM,V.vault_id,snapshot(),originalBase,request).text
++    window.firstText=restoreCheck()
++    const list=sg.vfs.list
++    sg.vfs.list=async()=>{
++      await new Promise(resolve=>{window.resume=resolve})
++      sg.vfs.list=list
++      return list()
++    }
++  },{path,request})
++  assert.equal(await page.evaluate(()=>tryReview(oldReview)),'r2')
++  let rejections=0
++  const expired=async()=>{
++    assert.equal(await page.evaluate(()=>tryReview(oldReview)),'Task review expired')
++    rejections++
++  }
++  await refresh(page)
++  await page.waitForFunction(()=>!!window.resume)
++  await expired()
++  assert.equal(await page.evaluate(()=>snapshot()),null)
++  await page.evaluate(()=>window.resume())
++  await inspect(page,A)
++  await expired()
++  assert.equal(await page.evaluate(()=>restoreCheck()===firstText),true)
++  // Start another review to isolate the evidence cycle from the held read.
++  await page.evaluate(({path})=>{
++    window.oldReview=startReview()
++    window.data[path]=window.data[path].replace('r2','r3')
++  },{path})
++  await refresh(page)
++  await inspect(page,A)
++  await expired()
++  assert.equal(await page.evaluate(()=>tryReview(startReview())),'r3')
++  await page.evaluate(({path,text})=>{window.data[path]=text},{path,text:files[path]})
++  await refresh(page)
++  await inspect(page,A)
++  assert.equal(await page.evaluate(()=>restoreCheck()===firstText),true)
++  await expired()
++  assert.equal(await page.evaluate(()=>tryReview(startReview())),'r2')
++  await page.evaluate(()=>{window.oldReview=startReview()})
+   for(const fail of [[other],[path,other]]){
+     await page.evaluate(list=>{window.fail=list},fail)
+     await refresh(page)
+     await inspect(page,A,0)
++    await expired()
+     assert.equal(await current(page),null)
+   }
+   await page.evaluate(({path,text})=>{
+@@ -100,6 +161,7 @@
+   },{path,text:files[path].replace('r2','r3')})
+   await refresh(page)
+   const id=await inspect(page,A)
++  await expired()
+   const changed=await current(page)
+   assert.throws(()=>previewCaptured(crm,id,changed,base,request),/Stale/)
+   await page.close()
+@@ -179,6 +241,8 @@
+   await page.keyboard.press('Enter')
+   await checkBlocked(true)
+   const blockedGap=await measure()
++  let returns=1
++  for(;returns<3;returns++)assert.deepEqual(await measure(),blockedGap)
+   const [firstGap,lastGap,height]=blockedGap
+   if(!focus && width===320)assert.ok(firstGap+height<0 && lastGap+height<0,JSON.stringify(blockedGap))
+   else assert.ok(firstGap>=8 && lastGap>=8,JSON.stringify(blockedGap))
+@@ -222,7 +286,7 @@
+     await unknown.close()
+   }
+   assert.deepEqual(errors,[])
+-  return {folder,width,surface,retryGap,blockedGap}
++  return {folder,width,surface,retryGap,blockedGap,returns,expired:rejections}
+ }
+ try{
+   for(const folder of ['crm','board'])for(const width of [320,390,1366]){
