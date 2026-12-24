@@ -1,0 +1,22 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -717,13 +717,15 @@
+   const id = 'draft-check-' + index;
+   const result = h('p', { id: id + '-result', role: 'status' });
+-  const toggle = h('button', { type: 'button', class: 'link', 'aria-controls': id,
++  // Both editors can be open. Describe each control with its own visible toggle.
++  const scope = id + '-toggle';
++  const toggle = h('button', { id: scope, type: 'button', class: 'link', 'aria-controls': id,
+     'aria-expanded': 'false', 'aria-describedby': result.id },
+     path ? 'Compare a draft · ' + unsecret(taskId) : 'Check a draft by path');
+   const hint = h('p', { id: id + '-hint' },
+     'Reopen the vault first. This compares only the open copy. Line endings and one final newline are ignored.');
+-  const input = h('textarea', { rows: 4, 'aria-describedby': hint.id, spellcheck: 'false',
++  const input = h('textarea', { rows: 4, 'aria-describedby': scope + ' ' + hint.id, spellcheck: 'false',
+     autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off' });
+-  const compare = h('button', { type: 'button' }, 'Compare text');
+-  const cancel = h('button', { type: 'button', class: 'link' }, 'Cancel');
++  const compare = h('button', { type: 'button', 'aria-describedby': scope }, 'Compare text');
++  const cancel = h('button', { type: 'button', class: 'link', 'aria-describedby': scope }, 'Cancel');
+   const editor = h('div', { id, hidden: true }, hint,
+     h('label', {}, 'Paste the path from Ask on line 1 and the JSON below it', input),

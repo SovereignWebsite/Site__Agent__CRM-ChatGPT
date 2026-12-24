@@ -1,0 +1,32 @@
+--- a/unicode.mjs
++++ b/unicode.mjs
+@@ -1,2 +1,3 @@
++import {contexts} from './contexts.mjs'
+ // Chromium with synthetic local files only. No writable host API.
+ import assert from 'node:assert/strict'
+@@ -13,4 +14,5 @@
+   design:['7d6030b0f2cae9e0','1f7e8ff5a21fa506','7ec5a260c17e5785'],
+   trial:['e047b3bed51afb41','b753616e304599ca','7ec5a260c17e5785'],
++  scoped:['28f00c88a1f4e837','a71d244aa2f4140b','7ec5a260c17e5785'],
+ }
+ function read(path,hash){
+@@ -134,5 +136,5 @@
+   await check('controlCase',pair(composed,composed.toUpperCase()),false)
+   await check('controlNumber',pair('Review ①','Review 1'),false)
+-  await check('literalDate',pair(title,title+' · Due '+date,date,null),build==='trial')
++  await check('literalDate',pair(title,title+' · Due '+date,date,null),['trial','scoped'].includes(build))
+   await check('accent',a,normalized)
+ 
+@@ -165,9 +167,10 @@
+   }
+   assert.equal(await p.evaluate(()=>window.calls),before)
++  const described=await contexts({p,cdp,build,b,path,other,row,sibling,tab,frames,reload,focused})
+   assert.deepEqual(errors,[])
+-  console.log(JSON.stringify({build,folder,width,linked,distinct,reordered:true,staleRejected:true}))
++  console.log(JSON.stringify({build,folder,width,linked,distinct,described,reordered:true,staleRejected:true}))
+   await p.close()
+ }
+-const builds=process.argv.length>2?process.argv.slice(2):['dated','trial']
++const builds=process.argv.length>2?process.argv.slice(2):['trial','scoped']
+ const browser=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{})
+ try{
