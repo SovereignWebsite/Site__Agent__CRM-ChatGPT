@@ -1,0 +1,71 @@
+--- a/viewer.mjs
++++ b/viewer.mjs
+@@ -1,5 +1,5 @@
+ import * as crm from './dev/crm/model/crm.mjs'
+-import {taskCoverage,previewTitle} from './title-preview.mjs'
++import {taskCoverage,previewTitle,captureTask,previewCaptured,compareCaptured} from './title-preview.mjs'
+ // Chromium, synthetic records, no live host.
+ import assert from 'node:assert/strict'
+ import {createHash} from 'node:crypto'
+@@ -52,7 +52,7 @@
+   await rows.first().press('Enter')
+   assert.equal(await page.locator('.task-list details[open] dd').last().innerText(),path)
+ 
+-  async function load(data,fail,expected){
++  async function load(data,fail,expected,restore=false){
+     const snapshot={list:Object.keys(data),files:{...data}}
+     for(const k of fail)delete snapshot.files[k]
+     const coverage=taskCoverage(crm,snapshot)
+@@ -72,10 +72,34 @@
+       assert.match(await status.innerText(),new RegExp('^'+coverage.open+' open task'))
+       assert.equal(await rows.count(),coverage.open)
+     }
+-    assert.ok(await refresh.evaluate(el=>document.activeElement===el))
++    if(restore){
++      await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))))
++      const focus=await page.evaluate(()=>{
++        const el=document.activeElement, rect=el.getBoundingClientRect()
++        return {path:el.closest('details')?.dataset.path,summary:el.matches('summary'),
++          visible:rect.top>=document.querySelector('#nav').getBoundingClientRect().bottom&&rect.bottom<=innerHeight}
++      })
++      assert.deepEqual(focus,{path,summary:true,visible:true})
++    }else assert.ok(await refresh.evaluate(el=>document.activeElement===el))
+     assert.equal(await page.locator('.task-list details[open]').count(),0)
+     return snapshot
+   }
++  // Synthetic IDs are independent test inputs. The viewer never supplies them.
++  const A='alpha001', B='bravo002'
++  const base=captureTask(crm,A,{list:Object.keys(files),files},path)
++  const faults=[{title:' '},{owner:''},{history:[{}]},{about:'missing-company'},{next_step_due:'tomorrow'}]
++  for(const delta of faults){
++    const bad={...files,[other]:JSON.stringify({...JSON.parse(files[other]),...delta})}
++    const partial=await load(bad,[],'incomplete')
++    assert.throws(()=>previewCaptured(crm,A,partial,base,request),/Invalid source/)
++    const recovered=await load(files,[],'complete',true)
++    const draft=previewCaptured(crm,A,recovered,base,request)
++    assert.equal(compareCaptured(crm,A,recovered,draft),'different text')
++    assert.throws(()=>previewCaptured(crm,B,recovered,base,request),/Different source/)
++    assert.throws(()=>compareCaptured(crm,B,recovered,draft),/Different source/)
++    await page.keyboard.press('Enter')
++    assert.equal(await page.locator('.task-list details[open] dd').last().innerText(),path)
++  }
+   const invalid={...files,[other]:JSON.stringify({...JSON.parse(files[other]),stage:'unknown'})}
+   await load(invalid,[],'incomplete')
+   await load(files,[other],'incomplete')
+@@ -84,6 +108,7 @@
+   const revised={...files,[path]:files[path].replace('r2','r3')}
+   const retry=await load(revised,[],'complete')
+   assert.throws(()=>previewTitle(crm,retry,request),/Stale/)
++  assert.throws(()=>previewCaptured(crm,A,retry,base,request),/Stale/)
+   const fresh=previewTitle(crm,retry,{...request,baseText:revised[path]})
+   assert.equal(JSON.parse(fresh.text).x_evidence.revision,'r3')
+   await rows.first().press('Enter')
+@@ -91,7 +116,7 @@
+   assert.equal(await page.evaluate(()=>window.calls),0)
+   assert.deepEqual(errors,[])
+   await page.close()
+-  return {folder,width,linked}
++  return {folder,width,linked,recoveries:faults.length}
+ }
+ const browser=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{})
+ const results=[]

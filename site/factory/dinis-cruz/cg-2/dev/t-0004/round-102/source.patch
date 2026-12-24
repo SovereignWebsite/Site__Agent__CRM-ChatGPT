@@ -1,0 +1,87 @@
+--- a/title-preview.mjs
++++ b/title-preview.mjs
+@@ -16,7 +16,7 @@
+ // list is a complete successful array of paths. files maps paths to original JSON
+ // strings. Keep any related model context, but exclude nested task attachments.
+ const listed = list => Array.isArray(list) && Array.from(list).every(p => typeof p === 'string' && p.length > 0)
+-function inspect(crm, list, files) {
++function inspect(crm, list, files, vault_id = null) {
+   check(files && typeof files === 'object' && !Array.isArray(files), 'Incomplete task read')
+   const ids = new Set()
+   for (const name of list) {
+@@ -30,7 +30,7 @@
+   }
+   check(Object.keys(files).every(p => !flat.test(p) || list.includes(p)), 'Unlisted task')
+   const input = Object.fromEntries(Object.entries(files).filter(([p]) => !nested.test(p)))
+-  const vault = crm.readVault(input)
++  const vault = crm.readVault(input, {vault_id})
+   check(vault.tasks.length + vault.gone.task.length === ids.size, 'Incomplete task model')
+   for (const task of vault.tasks) check(!crm.checkTask(vault, task).length, 'Invalid source')
+   return {input, vault}
+@@ -59,7 +59,11 @@
+   check(typeof path === 'string' && flat.test(path) && list.includes(path), 'Target absent')
+   check(typeof title === 'string' && title.trim(), 'Title required')
+   const {input, vault} = inspect(crm, list, files)
+-  check(baseText === files[path], 'Stale task snapshot')
++  return buildTitle(crm, input, vault, {path, baseText, title, by, at})
++}
++
++function buildTitle(crm, input, vault, {path, baseText, title, by, at}) {
++  check(baseText === input[path], 'Stale task snapshot')
+   const original = parseTask(baseText)
+   check(!original.deleted && original.owner === by, 'Active owner required')
+   const edits = crm.editTaskFiles(vault, original.id, {title}, {by, at})
+@@ -78,10 +82,52 @@
+   const record = {...original, title: proposed.title, updated_at: proposed.updated_at,
+                   history: [...history, entry]}
+   const text = JSON.stringify(record, null, 2) + '\n'
+-  const reopened = crm.readVault({...input, [path]: text})
++  const reopened = crm.readVault({...input, [path]: text}, {vault_id: vault.vault_id})
+   const task = reopened.tasks.find(t => t.id === original.id)
+   check(task && !crm.checkTask(reopened, task).length &&
+         JSON.stringify(task) === JSON.stringify(record) &&
+         crm.taskPath(reopened, task.id) === path, 'Copy failed verification')
+   return {path, text}
+ }
++
++// The caller supplies the open data vault's public ID independently on each read.
++// Never take it from a draft, manifest, UI vault or pasted link.
++function resolveTask(crm, vaultId, snapshot, path, ref) {
++  check(typeof vaultId === 'string' && vaultId.length > 0, 'Unknown source')
++  const target = typeof ref === 'string' && crm.parseRef(ref)
++  check(target?.kind === 'crm' && target.type === 'task' &&
++        ref === 'crm:' + target.vault + '/task/' + target.id, 'Invalid task reference')
++  check(target.vault === vaultId, 'Different source')
++  check(typeof path === 'string' && flat.exec(path)?.[1] === target.id, 'Reference and path disagree')
++  check(listed(snapshot?.list), 'Listing unavailable')
++  const {input, vault} = inspect(crm, snapshot.list, snapshot.files, vaultId)
++  // A tombstone may still be a known reference. Require a live row at this path.
++  check(crm.refExists(vault, target) === true && vault.tasks.some(t => t.id === target.id) &&
++        vault.board_paths.tasks.get(target.id) === path, 'No live task at original path')
++  return {input, vault}
++}
++
++export function captureTask(crm, vaultId, snapshot, path) {
++  const id = typeof path === 'string' && flat.exec(path)?.[1]
++  check(id && typeof vaultId === 'string', 'Invalid source or path')
++  const ref = 'crm:' + vaultId + '/task/' + id
++  const {input} = resolveTask(crm, vaultId, snapshot, path, ref)
++  return Object.freeze({ref, path, baseText: input[path]})
++}
++
++export function previewCaptured(crm, vaultId, snapshot, {ref, path, baseText}, {title, by, at}) {
++  const {input, vault} = resolveTask(crm, vaultId, snapshot, path, ref)
++  check(typeof title === 'string' && title.trim(), 'Title required')
++  const draft = buildTitle(crm, input, vault, {path, baseText, title, by, at})
++  return Object.freeze({ref, ...draft})
++}
++
++// Only report a text comparison. No attempt to infer a save or resolve a link.
++export function compareCaptured(crm, vaultId, snapshot, {ref, path, text}) {
++  const {input} = resolveTask(crm, vaultId, snapshot, path, ref)
++  check(typeof text === 'string', 'Draft text required')
++  const task = parseTask(text)
++  check(task?.schema === 'crm.task/1' && task.id === flat.exec(path)[1] && !task.deleted,
++        'Draft and reference disagree')
++  return input[path] === text ? 'same text' : 'different text'
++}
