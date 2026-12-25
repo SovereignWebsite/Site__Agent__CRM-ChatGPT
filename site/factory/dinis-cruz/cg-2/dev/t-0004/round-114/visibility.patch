@@ -1,0 +1,22 @@
+--- a/reopen.js
++++ b/reopen.js
+@@ -67,6 +67,19 @@
+       const result = h('p', {role:'status', id:'title-review-result'})
+       field.setAttribute('aria-describedby', result.id)
+       const download = h('button', {type:'button'}, 'Download draft JSON')
++      // Tab can leave a visible button below a partly hidden comparison.
++      // Use the viewer's actual wrapped menu and reserve space for the outline.
++      panel.addEventListener('focusin', ({target}) => {
++        if (!target.matches(':focus-visible')) return
++        const top = Math.max(0, document.getElementById('nav').getBoundingClientRect().bottom) + 8
++        const bottom = document.documentElement.clientHeight - 8
++        const box = target.getBoundingClientRect()
++        const first = target === download ? result.getBoundingClientRect().top : box.top
++        // If the whole comparison cannot fit, keep the focused control reachable.
++        const start = box.bottom - first <= bottom - top ? first : box.top
++        if (start < top) scrollBy(0, Math.floor(start - top))
++        else if (box.bottom > bottom) scrollBy(0, Math.ceil(box.bottom - bottom))
++      })
+       let pending
+       function resetDraft() {
+         pending = null
