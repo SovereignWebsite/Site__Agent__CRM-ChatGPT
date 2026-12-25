@@ -1,0 +1,14 @@
+--- a/visible.mjs
++++ b/visible.mjs
+@@ -7,9 +7,9 @@
+ assert.ok(start>0 && end>start)
+ const harness = original.slice(0,start)
+   .replace('const root=process.argv[2]', "const root='trial'")
+-  .replace('60d0af65baaafdf4','db5869f3f89b090a')
++  .replace('60d0af65baaafdf4','4b2dc5a4062cf138')
+   .replace('d32ab869f7d44c3c','159a838f92f82b26')
+-  .replace('dd40c58342c134d5','be51edc7218b7c56')
++  .replace('dd40c58342c134d5','d77092e30ef50ca3')
+   .replace('newPage({viewport:', 'newPage({hasTouch:true,viewport:')
+ assert.ok(harness.includes("const root='trial'"))
+ const body = String.raw`
