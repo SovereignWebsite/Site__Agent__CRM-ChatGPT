@@ -1,0 +1,92 @@
+--- a/reopen.js
++++ b/reopen.js
+@@ -14,9 +14,12 @@
+     const result = target.closest('.title-trial').querySelector('[role=status]')
+     const first = target.matches('button[aria-describedby]') && result
+       ? result.getBoundingClientRect().top : box.top
++    const output = target.matches('input[type=file]') && target.closest('.title-trial').querySelector('output')
++    const end = output?.textContent ? output.getBoundingClientRect().bottom : box.bottom
+     // Prefer both titles with Download when there is room for all three.
+     const start = box.bottom - first <= bottom - top ? first : box.top
+     if (start < top) scrollBy(0, Math.floor(start - top))
++    else if (end > bottom && end - box.top <= bottom - top) scrollBy(0, Math.ceil(end - bottom))
+     else if (box.bottom > bottom) scrollBy(0, Math.ceil(box.bottom - bottom))
+   }
+   window.addEventListener('resize', revealFocused)
+@@ -133,6 +136,46 @@
+       panel.append(h('strong', {}, 'Evidence revision ' + unsecret(task.x_evidence?.revision || 'unknown')),
+         h('p', {}, 'Practice only. Use sample titles. Closing or refreshing clears the preview. Downloaded copies include the full example task and stay on this device. Nothing is applied to the vault.'),
+         h('label', {}, 'Proposed title', field), action, result)
++      // Compare only a user-selected practice file. Never load it into the editor.
++      const picker = h('input', {type:'file', accept:'.json,application/json'})
++      const notice = h('output', {id:'comparison-result', 'aria-live':'polite'})
++      picker.setAttribute('aria-describedby', notice.id)
++      panel.append(h('hr', {}),
++        h('p', {}, 'Choose a practice JSON file to compare with this loaded task. Refresh tasks first for a new read. Nothing is uploaded or applied.'),
++        h('label', {}, 'Check a downloaded draft', picker), notice)
++      let selection = 0
++      picker.addEventListener('change', async () => {
++        const ticket = ++selection
++        const file = picker.files[0]
++        picker.value = ''
++        notice.textContent = ''
++        if (!file) return
++        notice.textContent = 'Checking the selected file…'
++        const active = () => ticket === selection && row.open && panel.isConnected && !source.signal.aborted
++        try {
++          const bytes = await file.arrayBuffer()
++          if (!active()) return
++          if (!available()) {
++            const here = panel.contains(document.activeElement)
++            clear()
++            if (here) summary.focus()
++            return
++          }
++          const json = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(bytes)
++          const draft = JSON.parse(json)
++          if (draft?.path !== path || draft?.ref !== review.ref) throw Error()
++          const state = practiceCheck.checkDownload(CRM, source.id, snapshot(), json)
++          notice.textContent = {
++            'same base':'The original task matches. The proposed title is absent from this copy.',
++            'same text':'This copy matches the proposed record. A match cannot confirm a remote save.',
++            'source changed':'The task changed. Review the latest evidence before making a new draft.'
++          }[state]
++        } catch {
++          if (active()) notice.textContent = 'Cannot compare. Choose an unchanged practice download for this task and folder.'
++        } finally {
++          if (active() && document.activeElement === picker) revealFocused()
++        }
++      })
+       field.addEventListener('input', () => {
+         resetDraft()
+         result.textContent = ''
+@@ -152,7 +195,7 @@
+           if (before !== task.title || proposed !== after.title)
+             return correct('Use a sample title without hidden text.')
+           pending = {change, draft}
+-          panel.append(download)
++          result.after(download)
+           result.textContent = trialApi.spacingNote(before, proposed) +
+             'Current title — ' + before + '. Proposed title — ' + proposed + '.'
+         } catch (error) {
+--- a/practice.mjs
++++ b/practice.mjs
+@@ -3,12 +3,17 @@
+ import {pathToFileURL} from 'node:url'
+ import {createRequire} from 'node:module'
+ import assert from 'node:assert/strict'
++import {inlineModel} from './dev/crm/vault-app/build.mjs'
+ import {copy} from './copies.mjs'
+ const {chromium}=createRequire(import.meta.url)('playwright')
+ const original=readFileSync('trial/vov/crm-ui/index.html','utf8')
+ const prior=readFileSync('prior.js','utf8')
+ assert.equal(original.split(prior).length,2)
+-const viewer=original.replace(prior,()=>readFileSync('reopen.js','utf8'))
++const checker=readFileSync('check-download.mjs','utf8').replace(
++  "import {compareCaptured, previewCaptured} from './title-preview.mjs'",
++  'const {compareCaptured, previewCaptured} = trialApi')
++const viewer=original.replace(prior,()=> 'const practiceCheck = (() => {\n'+inlineModel(checker)+
++  '\n})();\n'+readFileSync('reopen.js','utf8'))
+ const root=process.argv[2]||'crm'
+ assert.ok(['crm','board'].includes(root))
+ const output=root==='crm'?'practice.html':'board.html'
