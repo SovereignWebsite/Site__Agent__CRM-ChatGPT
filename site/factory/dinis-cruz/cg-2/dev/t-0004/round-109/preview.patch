@@ -1,0 +1,44 @@
+--- a/prepare.mjs
++++ b/prepare.mjs
+@@ -9,11 +9,12 @@
+   html = html.replace(marker, () => addition + '\n' + marker)
+ }
+ insert('function taskPanel(countHeading)', 'const trialApi = (() => {\n' +
+-  inlineModel(read('title-preview.mjs')) + '})();\n' + read('reopen.js') + ';')
++  inlineModel(read('title-preview.mjs') + '\n' + read('spacing-note.mjs')) + '})();\n' + read('reopen.js') + ';')
+ insert('    for (const task of tasks) {', '    if (!tasks.some(t => t.id === "t-0042")) attachTitleTrial(null);')
+ insert('      list.append(row);', '      attachTitleTrial(row);')
+ insert('.task-panel{overflow-wrap:anywhere}', `
+ .review-hint{display:block;font-weight:400;color:var(--ink);margin-top:4px}
++.title-trial [role=status]{white-space:pre-wrap}
+ .title-trial{padding:12px;border-top:1px solid var(--line)}
+ .title-trial input,.title-trial button{display:block;box-sizing:border-box;width:100%;min-height:44px;
+   margin-top:8px;font:inherit;border:1px solid var(--accent);border-radius:8px;
+--- a/reopen.js
++++ b/reopen.js
+@@ -64,7 +64,9 @@
+         try {
+           const draft = review.preview({title:field.value, by:'Design', at:new Date().toISOString()})
+           const after = JSON.parse(draft.text)
+-          result.textContent = 'Current title — ' + unsecret(task.title) + '. Proposed title — ' + unsecret(after.title) + '.'
++          const before = unsecret(task.title), proposed = unsecret(after.title)
++          result.textContent = trialApi.spacingNote(before, proposed) +
++            'Current title — ' + before + '. Proposed title — ' + proposed + '.'
+         } catch (error) {
+           if (error instanceof trialApi.UnchangedTitle)
+             return correct('This matches the current title. Enter a different title.')
+--- a/visible.mjs
++++ b/visible.mjs
+@@ -7,9 +7,9 @@
+ assert.ok(start>0 && end>start)
+ const harness = original.slice(0,start)
+   .replace('const root=process.argv[2]', "const root='trial'")
+-  .replace('60d0af65baaafdf4','1749e17d513a9005')
+-  .replace('d32ab869f7d44c3c','f5130cc19be3cdc5')
+-  .replace('dd40c58342c134d5','9d1ca9300ffdbc5b')
++  .replace('60d0af65baaafdf4','5ffed5ae8db8b6b3')
++  .replace('d32ab869f7d44c3c','0ea3a8157b8e85f4')
++  .replace('dd40c58342c134d5','be51edc7218b7c56')
+   .replace('newPage({viewport:', 'newPage({hasTouch:true,viewport:')
+ assert.ok(harness.includes("const root='trial'"))
+ const body = String.raw`
