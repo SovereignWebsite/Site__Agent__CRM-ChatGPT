@@ -1,0 +1,76 @@
+--- a/reopen.js
++++ b/reopen.js
+@@ -1,6 +1,9 @@
+ // Synthetic walkthrough only. The bundler places this inside the copied viewer.
+ const attachTitleTrial = (() => {
+   let ended
++  // The frame can rebuild a row without loading tasks again. Keep the original
++  // bytes for this trial task and the refusal on the read that supplied them.
++  const reads = new WeakMap()
+   const snapshot = () => {
+     if (taskIssues || !taskLoad || !V.vault_id || V.vault_id !== window.sg.app.vaultId) return null
+     return {id: V.vault_id, signal: taskLoad.signal, list: ALL.map(f => f.path), files: RAWTEXT}
+@@ -13,11 +16,29 @@
+     if (!source || !/^(crm|board)\/tasks\/t-0042\.json$/.test(path)) return
+     const summary = row.querySelector('summary')
+     const hint = h('span', {class:'review-hint'}, 'Review ended. Reopen this task to check the evidence and start again.')
+-    if (ended?.id === source.id && ended.path === path) summary.append(hint)
++    if (!reads.has(source.signal)) {
++      reads.set(source.signal, {id:source.id, path, text:source.files[path], blocked:false})
++    }
++    const read = reads.get(source.signal)
++    function block() {
++      read.blocked = true
++      hint.textContent = 'Review unavailable. Refresh tasks and check the source.'
++      if (!summary.contains(hint)) summary.append(hint)
++    }
++    function available() {
++      const now = snapshot()
++      if (read.blocked || now?.signal !== source.signal || now.id !== read.id ||
++          path !== read.path || now.files[path] !== read.text) {
++        block()
++        return false
++      }
++      return true
++    }
++    if (available() && ended?.id === source.id && ended.path === path) summary.append(hint)
+     let clear
+     row.addEventListener('toggle', () => {
+       clear?.()
+-      if (!row.open || !row.isConnected || source.signal.aborted) return
++      if (!row.open || !row.isConnected || source.signal.aborted || !available()) return
+       const panel = h('div', {class:'title-trial'})
+       row.append(panel)
+       const stop = () => {
+@@ -33,7 +54,8 @@
+       try {
+         review = trialApi.beginTitleReview(CRM, snapshot, path)
+       } catch {
+-        panel.textContent = 'Review unavailable. Check the source and refresh tasks.'
++        clear()
++        block()
+         return
+       }
+       source.signal.addEventListener('abort', stop, {once:true})
+@@ -71,7 +93,7 @@
+           if (error instanceof trialApi.UnchangedTitle)
+             return correct('This matches the current title. Enter a different title.')
+           clear()
+-          summary.append(h('span', {class:'review-hint'}, 'Review unavailable. Refresh tasks and check the source.'))
++          block()
+           summary.focus()
+         }
+       })
+--- a/visible.mjs
++++ b/visible.mjs
+@@ -7,8 +7,8 @@
+ assert.ok(start>0 && end>start)
+ const harness = original.slice(0,start)
+   .replace('const root=process.argv[2]', "const root='trial'")
+-  .replace('60d0af65baaafdf4','5ffed5ae8db8b6b3')
+-  .replace('d32ab869f7d44c3c','0ea3a8157b8e85f4')
++  .replace('60d0af65baaafdf4','db5869f3f89b090a')
++  .replace('d32ab869f7d44c3c','159a838f92f82b26')
+   .replace('dd40c58342c134d5','be51edc7218b7c56')
+   .replace('newPage({viewport:', 'newPage({hasTouch:true,viewport:')
+ assert.ok(harness.includes("const root='trial'"))
