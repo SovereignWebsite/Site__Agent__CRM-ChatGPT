@@ -1,0 +1,52 @@
+--- a/reopen.js
++++ b/reopen.js
+@@ -1,5 +1,27 @@
+ // Synthetic walkthrough only. The bundler places this inside the copied viewer.
+ const attachTitleTrial = (() => {
++  // Listen once per viewer. A refresh may replace the entire row between
++  // frames, so look up the current keyboard stop without retaining old panels.
++  function revealFocused() {
++    const target = document.activeElement
++    if (!target?.matches('.title-trial :focus-visible')) return
++    const viewport = window.visualViewport
++    const y = viewport?.offsetTop ?? 0
++    const top = Math.max(y, document.getElementById('nav').getBoundingClientRect().bottom) + 8
++    const bottom = y + (viewport?.height ?? document.documentElement.clientHeight) - 8
++    const box = target.getBoundingClientRect()
++    if (bottom - top < box.height) return
++    const result = target.closest('.title-trial').querySelector('[role=status]')
++    const first = target.matches('button[aria-describedby]') && result
++      ? result.getBoundingClientRect().top : box.top
++    // Prefer both titles with Download when there is room for all three.
++    const start = box.bottom - first <= bottom - top ? first : box.top
++    if (start < top) scrollBy(0, Math.floor(start - top))
++    else if (box.bottom > bottom) scrollBy(0, Math.ceil(box.bottom - bottom))
++  }
++  window.addEventListener('resize', revealFocused)
++  window.visualViewport?.addEventListener('resize', revealFocused)
++
+   let ended
+   // The frame can rebuild a row without loading tasks again. Keep the original
+   // bytes for this trial task and the refusal on the read that supplied them.
+@@ -67,19 +89,8 @@
+       const result = h('p', {role:'status', id:'title-review-result'})
+       field.setAttribute('aria-describedby', result.id)
+       const download = h('button', {type:'button'}, 'Download draft JSON')
+-      // Tab can leave a visible button below a partly hidden comparison.
+-      // Use the viewer's actual wrapped menu and reserve space for the outline.
+-      panel.addEventListener('focusin', ({target}) => {
+-        if (!target.matches(':focus-visible')) return
+-        const top = Math.max(0, document.getElementById('nav').getBoundingClientRect().bottom) + 8
+-        const bottom = document.documentElement.clientHeight - 8
+-        const box = target.getBoundingClientRect()
+-        const first = target === download ? result.getBoundingClientRect().top : box.top
+-        // If the whole comparison cannot fit, keep the focused control reachable.
+-        const start = box.bottom - first <= bottom - top ? first : box.top
+-        if (start < top) scrollBy(0, Math.floor(start - top))
+-        else if (box.bottom > bottom) scrollBy(0, Math.ceil(box.bottom - bottom))
+-      })
++      download.setAttribute('aria-describedby', result.id)
++      panel.addEventListener('focusin', revealFocused)
+       let pending
+       function resetDraft() {
+         pending = null
