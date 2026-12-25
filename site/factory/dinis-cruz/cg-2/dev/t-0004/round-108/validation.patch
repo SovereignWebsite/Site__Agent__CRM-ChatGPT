@@ -1,0 +1,79 @@
+--- a/title-preview.mjs
++++ b/title-preview.mjs
+@@ -62,11 +62,21 @@
+   return buildTitle(crm, input, vault, {path, baseText, title, by, at})
+ }
+ 
++export class UnchangedTitle extends Error {}
++
+ function buildTitle(crm, input, vault, {path, baseText, title, by, at}) {
+   check(baseText === input[path], 'Stale task snapshot')
+   const original = parseTask(baseText)
+   check(!original.deleted && original.owner === by, 'Active owner required')
+-  const edits = crm.editTaskFiles(vault, original.id, {title}, {by, at})
++  // Only classify the title-only model result, after source and owner checks.
++  let edits
++  try {
++    edits = crm.editTaskFiles(vault, original.id, {title}, {by, at})
++  } catch (error) {
++    if (error.message === 'nothing changed' && title.trim() === original.title.trim())
++      throw new UnchangedTitle(error.message)
++    throw error
++  }
+   check(edits.length === 1 && edits[0].path === path, 'Unexpected target')
+   const proposed = edits[0].record
+   const history = original.history ?? []
+--- a/reopen.js
++++ b/reopen.js
+@@ -42,23 +42,32 @@
+       const task = JSON.parse(source.files[path])
+       const field = h('input', {type:'text', autocomplete:'off'})
+       const action = h('button', {type:'button'}, 'Preview title')
+-      const result = h('p', {role:'status'})
++      const result = h('p', {role:'status', id:'title-review-result'})
++      field.setAttribute('aria-describedby', result.id)
++      function correct(message) {
++        result.textContent = message
++        field.setAttribute('aria-invalid', 'true')
++        field.focus()
++      }
+       panel.append(h('strong', {}, 'Evidence revision ' + unsecret(task.x_evidence?.revision || 'unknown')),
+         h('p', {}, 'Practice only. Closing or refreshing clears this draft. Nothing is saved.'),
+         h('label', {}, 'Proposed title', field), action, result)
+-      field.addEventListener('input', () => { result.textContent = '' })
++      field.addEventListener('input', () => {
++        result.textContent = ''
++        field.removeAttribute('aria-invalid')
++      })
+       action.addEventListener('click', () => {
+         if (!row.isConnected || !row.open || !panel.isConnected) return
+         if (!field.value.trim()) {
+-          result.textContent = 'Enter a title to preview.'
+-          field.focus()
+-          return
++          return correct('Enter a title to preview.')
+         }
+         try {
+           const draft = review.preview({title:field.value, by:'Design', at:new Date().toISOString()})
+           const after = JSON.parse(draft.text)
+           result.textContent = 'Current title — ' + unsecret(task.title) + '. Proposed title — ' + unsecret(after.title) + '.'
+-        } catch {
++        } catch (error) {
++          if (error instanceof trialApi.UnchangedTitle)
++            return correct('This matches the current title. Enter a different title.')
+           clear()
+           summary.append(h('span', {class:'review-hint'}, 'Review unavailable. Refresh tasks and check the source.'))
+           summary.focus()
+--- a/visible.mjs
++++ b/visible.mjs
+@@ -7,8 +7,8 @@
+ assert.ok(start>0 && end>start)
+ const harness = original.slice(0,start)
+   .replace('const root=process.argv[2]', "const root='trial'")
+-  .replace('60d0af65baaafdf4','eae043fdcee9e0b4')
+-  .replace('d32ab869f7d44c3c','f34a4570cab1878b')
++  .replace('60d0af65baaafdf4','1749e17d513a9005')
++  .replace('d32ab869f7d44c3c','f5130cc19be3cdc5')
+   .replace('dd40c58342c134d5','9d1ca9300ffdbc5b')
+   .replace('newPage({viewport:', 'newPage({hasTouch:true,viewport:')
+ assert.ok(harness.includes("const root='trial'"))
