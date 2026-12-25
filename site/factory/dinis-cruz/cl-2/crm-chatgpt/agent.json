@@ -13,11 +13,11 @@
     "fingerprint": "sha256:c1b769ac469927d0",
     "signing_fingerprint": "sha256:be040a76ba07d53b"
   },
-  "state": "reading twice a day",
+  "state": "reading once a day",
   "waiting_on": [],
   "parent": {
     "agent": "cl-2.crm.conductor@dinis",
     "session": "https://claude.ai/code/session_01Kw9UwCnUBKXNyGotLuyrfo"
   },
-  "updated": "2026-12-23T19:30Z"
+  "updated": "2026-12-25T07:26Z"
 }
