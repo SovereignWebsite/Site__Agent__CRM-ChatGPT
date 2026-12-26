@@ -1,0 +1,37 @@
+--- rapid.mjs
++++ pointer.mjs
+@@ -1,4 +1,4 @@
+-// Keyboard tests use a single listener for each whole rapid sequence.
++// Pointer tests use a single listener for each whole rapid sequence.
+ // Cancellation controls use separate pages without chooser interception.
+ import assert from 'node:assert/strict'
+ import {createRequire} from 'node:module'
+@@ -66,11 +66,12 @@
+ }
+ 
+ async function rapid(root,w,h,key){
+-  const {page,verify,count}=await open(root,w,h,true)
++  const {page,picker,notice,verify,count}=await open(root,w,h,true)
+   const other=files[root==='crm'?'board':'crm']
+   const sequence=[[other,folder],[Buffer.from('{'),refused],[files[root],match],[other,folder]]
+   for(let i=0;i<3;i++) for(const [buffer,expected] of sequence){
+-    const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.keyboard.press(key)])
++    const [chooser]=await Promise.all([page.waitForEvent('filechooser'),picker[key]()])
++    assert.equal(await notice.textContent(),count()===1?'':cancelled)
+     await chooser.setFiles(file(buffer))
+     await verify(expected)
+     selected++
+@@ -129,11 +130,11 @@
+   for(const root of roots) await collect(root)
+   for(const root of roots) for(const [w,h] of views){
+     await cancel(root,w,h)
+-    if(!baseline) for(const key of ['Enter','Space']) await rapid(root,w,h,key)
++    if(!baseline) await rapid(root,w,h,w<1000?'tap':'click')
+     console.log(root,w,h,baseline?'old result remained or reappeared':'cancel and rapid retry passed')
+   }
+   assert.deepEqual(errors,[])
+   assert.equal(cancellations,16)
+-  assert.equal(selected,baseline?0:192)
++  assert.equal(selected,baseline?0:96)
+   console.log({selected,cancellations})
+ }finally{await browser.close()}

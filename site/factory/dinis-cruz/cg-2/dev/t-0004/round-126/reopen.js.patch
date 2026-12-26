@@ -1,0 +1,20 @@
+--- a/reopen.js
++++ b/reopen.js
+@@ -156,9 +156,16 @@
+         // Cancel any pending comparison as well as the last visible result.
+         ++selection
+         if (!row.open || !panel.isConnected || source.signal.aborted) return
+-        notice.textContent = 'No file selected. Choose a draft to compare.'
++        const prompt = 'No file selected. Choose a draft to compare.'
++        if (notice.textContent !== prompt) notice.textContent = prompt
+         if (document.activeElement === picker) revealFocused()
+       }
++      // Some pickers can close without reporting a selection or dismissal.
++      // Retire the previous comparison when reopening, without intercepting
++      // the default picker action or announcing anything on the first click.
++      picker.addEventListener('click', () => {
++        if (notice.textContent) noSelection()
++      })
+       picker.addEventListener('cancel', noSelection)
+       picker.addEventListener('change', async () => {
+         const file = picker.files[0]
