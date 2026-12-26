@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Compare draft proposals · CRM offline replay</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f6f1;color:#183735;font:1rem/1.5 system-ui,sans-serif}
+main{max-width:58rem;margin:auto;padding:clamp(1rem,4vw,3rem)}
+header,footer{display:flex;justify-content:space-between;gap:.4rem 1rem;flex-wrap:wrap}
+header{padding-bottom:1rem;border-bottom:1px solid #b7c8c3;font-size:.83rem;letter-spacing:.06em;text-transform:uppercase}
+h1{text-wrap:balance;font-size:clamp(1.65rem,4.5vw,2.6rem);line-height:1.12;letter-spacing:-.035em;max-width:26ch;margin:0 0 .5rem}
+h2{font-size:1.1rem;margin:0 0 1rem}
+p{margin:0}
+.controls,.reads{display:grid;gap:1rem}
+.controls{grid-template-columns:2fr 1fr;margin:1.5rem 0}
+label{font-weight:650;font-size:.9rem;min-width:0}
+select{display:block;width:100%;min-height:3rem;margin-top:.35rem;padding:.55rem;border:1px solid #788f8c;border-radius:.45rem;background:white;color:inherit;font:1rem system-ui}
+select:focus-visible{outline:3px solid #066ca1;outline-offset:3px}
+#summary{background:#e2efe9;border-inline-start:5px solid #19755e;padding:clamp(1rem,3vw,1.65rem);margin-bottom:1.25rem}
+#summary[data-diff=yes]{background:#fff0d5;border-color:#b66705;color:#5a3304}
+#guidance{font-weight:600}
+.reads{grid-template-columns:1fr 1fr}
+article{background:white;border:1px solid #c7d5d0;padding:1.1rem;border-radius:.6rem}
+.revision{font:600 .9rem ui-monospace,monospace;color:#165653;background:#edf5f2;padding:.25rem .5rem;border-radius:.3rem;display:inline-block}
+dl{margin:0}
+dt{border-top:1px solid #dbe3df;padding-top:.8rem;margin-top:.8rem;color:#466460;font-size:.92rem}
+dd{margin:0;font-weight:650;font-size:1.15rem}
+#detail{margin:1rem 0 1.6rem;max-width:68ch}
+footer{border-top:1px solid #b7c8c3;padding-top:1rem;font-size:.9rem;color:#395753}
+@media(max-width:39rem){.controls,.reads{grid-template-columns:1fr;gap:.65rem}.controls{margin:1rem 0}article{padding:.85rem}h2{margin-bottom:.45rem}}
+</style>
+</head>
+<body>
+<main>
+<header><strong>CRM · Offline replay</strong><span>Synthetic task t-0042</span></header>
+<div class="controls">
+<label>Replay stage
+<select id="stage">
+<option value="initial">1 · Original task</option>
+<option value="before commit">2 · Monday pending</option>
+<option value="after commit">3 · Monday committed</option>
+<option value="evidence pending" selected>4 · Evidence pending</option>
+<option value="evidence committed">5 · Evidence committed</option>
+</select></label>
+<label>Task folder
+<select id="layout"><option value="crm">crm/tasks</option><option value="board">board/tasks</option></select></label>
+</div>
+<section aria-live="polite" aria-atomic="true">
+<div id="summary">
+<h1 id="verdict">Comparison unavailable</h1>
+<p id="guidance">Open the complete replay with JavaScript enabled.</p>
+</div>
+<div class="reads" id="reads"></div>
+<p id="detail"></p>
+</section>
+<footer><strong>Remote save unverified</strong><span>Recorded local SGit reads only. No live connection.</span></footer>
+</main>
+<script type="application/json" id="observations">[{"root":"crm","step":"initial","working":"r2","committed":"r2","results":[{"local":"same base","head":"same base","state":"same base"},{"local":"same base","head":"same base","state":"same base"}]},
+{"root":"crm","step":"before commit","working":"r2","committed":"r2","results":[{"local":"same text","head":"same base","state":"copies differ"},{"local":"source changed","head":"same base","state":"copies differ"}]},
+{"root":"crm","step":"after commit","working":"r2","committed":"r2","results":[{"local":"same text","head":"same text","state":"same text"},{"local":"source changed","head":"source changed","state":"source changed"}]},
+{"root":"crm","step":"evidence pending","working":"r3","committed":"r2","results":[{"local":"source changed","head":"same text","state":"copies differ"},{"local":"source changed","head":"source changed","state":"copies differ"}]},
+{"root":"crm","step":"evidence committed","working":"r3","committed":"r3","results":[{"local":"source changed","head":"source changed","state":"source changed"},{"local":"source changed","head":"source changed","state":"source changed"}]},
+{"root":"board","step":"initial","working":"r2","committed":"r2","results":[{"local":"same base","head":"same base","state":"same base"},{"local":"same base","head":"same base","state":"same base"}]},
+{"root":"board","step":"before commit","working":"r2","committed":"r2","results":[{"local":"same text","head":"same base","state":"copies differ"},{"local":"source changed","head":"same base","state":"copies differ"}]},
+{"root":"board","step":"after commit","working":"r2","committed":"r2","results":[{"local":"same text","head":"same text","state":"same text"},{"local":"source changed","head":"source changed","state":"source changed"}]},
+{"root":"board","step":"evidence pending","working":"r3","committed":"r2","results":[{"local":"source changed","head":"same text","state":"copies differ"},{"local":"source changed","head":"source changed","state":"copies differ"}]},
+{"root":"board","step":"evidence committed","working":"r3","committed":"r3","results":[{"local":"source changed","head":"source changed","state":"source changed"},{"local":"source changed","head":"source changed","state":"source changed"}]}]</script>
+<script>
+'use strict'
+const byId = id => document.getElementById(id)
+const descriptions = {
+  'initial':'Both drafts started from the same task. Neither proposal has been applied.',
+  'before commit':'The working file has the Monday title. Both evidence revisions still say r2. Equal revisions alone cannot prove the task files match.',
+  'after commit':'The Monday proposal matches both reads. The Friday proposal was based on the earlier task and is stale.',
+  'evidence pending':'Only the working evidence changed. Friday is stale in both reads, but the underlying records differ. The Monday title stayed the same.',
+  'evidence committed':'Both reads now include the revised evidence. Both proposals are stale, even though the Monday title remains.'
+}
+const labels = new Map([['same text','Matches draft'],['same base','Matches original'],['source changed','Task changed']])
+function item(tag, value, css) {
+  const element = document.createElement(tag)
+  element.textContent = value
+  if (css) element.className = css
+  return element
+}
+function card(title, revision, results, key) {
+  const box = document.createElement('article')
+  const list = document.createElement('dl')
+  for (const [i, draft] of ['Confirm Monday','Confirm Friday'].entries()) {
+    list.append(item('dt',draft),item('dd',labels.get(results[i][key])))
+  }
+  box.append(item('h2',title),item('span','Evidence '+revision,'revision'),list)
+  return box
+}
+function render() {
+  const stage = byId('stage').value
+  const layout = byId('layout').value
+  try {
+    const rows = JSON.parse(byId('observations').textContent)
+      .filter(r => r.root === layout && r.step === stage)
+    if (rows.length !== 1) throw Error()
+    const {working,committed,results} = rows[0]
+    if (![working,committed].every(v => ['r2','r3'].includes(v)) ||
+        !Array.isArray(results) || results.length !== 2) throw Error()
+    // This flag comes from comparing the complete target texts during replay.
+    const different = results[0].state === 'copies differ'
+    if ((!different && working !== committed) || !results.every(r =>
+        labels.has(r.local) && labels.has(r.head) &&
+        (different ? r.state === 'copies differ' : r.state === r.local && r.local === r.head))) throw Error()
+    byId('reads').replaceChildren(card('Working file',working,results,'local'),
+      card('Local commit',committed,results,'head'))
+    byId('summary').dataset.diff = different ? 'yes' : 'no'
+    byId('verdict').textContent = different ? 'Working file differs from local commit' : 'Working file matches local commit'
+    byId('guidance').textContent = different ? 'Review the working change before making another proposal.' : 'Both reads contain the same task record.'
+    byId('detail').textContent = descriptions[stage]
+  } catch {
+    byId('summary').dataset.diff = 'yes'
+    byId('verdict').textContent = 'Comparison unavailable'
+    byId('guidance').textContent = 'Check the recorded reads before relying on this stage.'
+    byId('reads').replaceChildren()
+    byId('detail').textContent = ''
+  }
+}
+for (const id of ['stage','layout']) byId(id).addEventListener('change',render)
+render()
+</script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+--- a/local.mjs
++++ b/local.mjs
+@@ -13,6 +13,7 @@
+ const flags=process.env.CHROMIUM ? {executablePath:process.env.CHROMIUM} : {}
+ const text=p=>readFileSync(p,'utf8')
+ const titles=['Confirm Monday','Confirm Friday']
++const observations=[]
+ 
+ async function run(root,dir){
+   const vault=join(dir,'data')
+@@ -111,6 +112,14 @@
+     const work=snapshot(false)
+     const result=drafts.map((_,i)=>inspect(work,head,i))
+     assert.deepEqual(result.map(r=>r.state),expected)
++    // Publish only synthetic stage names, validated evidence revisions and
++    // comparison states. Exclude task contents, local IDs and file paths.
++    function revision(s){
++      const value=JSON.parse(s.files[path]).x_evidence.revision
++      assert.ok(['r2','r3'].includes(value))
++      return value
++    }
++    observations.push({root,step,working:revision(work),committed:revision(head),results:result})
+     console.log(JSON.stringify({root,step,results:result}))
+     return result
+   }
+@@ -162,3 +171,5 @@
+   const dir=mkdtempSync(resolve('synthetic-'))
+   try {await run(root,dir)} finally {rmSync(dir,{recursive:true,force:true})}
+ }
++assert.equal(observations.length,10)
++writeFileSync('observations.json',JSON.stringify(observations,null,2)+'\n',{flag:'wx'})
