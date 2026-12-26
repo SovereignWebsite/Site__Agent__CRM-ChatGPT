@@ -1,0 +1,98 @@
+--- a/local.mjs
++++ b/local.mjs
+@@ -7,6 +7,7 @@
+ import {createRequire} from 'node:module'
+ import * as crm from './dev/crm/model/crm.mjs'
+ import {copy} from './copies.mjs'
++import {committedTasks} from './committed-tasks.mjs'
+ import {readbackState} from './readback-state.mjs'
+ const {chromium}=createRequire(import.meta.url)('playwright')
+ const cli=process.env.SGIT ? resolve(process.env.SGIT) : 'sgit'
+@@ -34,16 +35,27 @@
+   for(const key of seed.list) writeFileSync(join(vault,key),seed.files[key],{flag:'wx'})
+   sgit('commit','-m','Synthetic r2',path,other)
+ 
+-  function snapshot(head){
+-    const list=head ? JSON.parse(sgit('ls','--json',folder)).map(e=>e.path)
+-      : readdirSync(join(vault,folder)).map(name=>folder+'/'+name)
++  function working(){
++    const list=readdirSync(join(vault,folder)).map(name=>folder+'/'+name)
+     assert.deepEqual(list.sort(),[path,other])
+-    const files=Object.fromEntries(list.map(p=>[p,head?sgit('cat',p):text(join(vault,p))]))
++    const files=Object.fromEntries(list.map(p=>[p,text(join(vault,p))]))
+     assert.equal(files[other],seed.files[other])
+     return {id,list,files}
+   }
+-  const initial=snapshot(true)
+-  assert.deepEqual(initial.files,seed.files)
++  async function committedRead(){
++    const result=await committedTasks(crm,{
++      id,
++      history:()=>JSON.parse(sgit('history','log','-n','1','--json')),
++      list:prefix=>JSON.parse(sgit('ls','--json',prefix)).map(e=>e.path).sort(),
++      readText:p=>sgit('cat',p)
++    },root)
++    assert.equal(result.state,'complete')
++    assert.deepEqual(result.snapshot.list,[path,other])
++    assert.equal(result.snapshot.files[other],seed.files[other])
++    return result.snapshot
++  }
++  const initial=await committedRead()
++  assert.deepEqual({...initial.files},seed.files)
+   const drafts=[]
+   const errors=[]
+   // Use a new page and browser context for each committed snapshot. Substitute
+@@ -109,7 +121,7 @@
+   const monday=JSON.parse(drafts[0].json).text
+   const inspect=(work,head,i=0)=>readbackState(crm,work,head,drafts[i].json)
+   function report(step,head,expected){
+-    const work=snapshot(false)
++    const work=working()
+     const result=drafts.map((_,i)=>inspect(work,head,i))
+     assert.deepEqual(result.map(r=>r.state),expected)
+     // Publish only synthetic stage names, validated evidence revisions and
+@@ -131,16 +143,16 @@
+   assert.equal(inspect(initial,{...initial,id:'other002'}).state,'unavailable')
+ 
+   // Controlled fixture writes only, never to a path taken from a draft.
+-  assert.equal(inspect(snapshot(false),snapshot(true)).state,'same base')
++  assert.equal(inspect(working(),await committedRead()).state,'same base')
+   writeFileSync(join(vault,path),monday)
+-  const old=snapshot(true)
++  const old=await committedRead()
+   const dirty=report('before commit',old,['copies differ','copies differ'])
+   assert.deepEqual(dirty[0],{state:'copies differ',local:'same text',head:'same base'})
+   assert.equal(old.files[path],seed.files[path])
+   await view(old,['The original task matches','The original task matches'])
+   assert.equal(text(join(vault,path)),monday)
+   sgit('commit','-m','Apply one synthetic title',path)
+-  const committed=snapshot(true)
++  const committed=await committedRead()
+   assert.equal(committed.files[path],monday)
+   report('after commit',committed,['same text','source changed'])
+   const board=crm.taskBoard(crm.readVault(committed.files,{vault_id:id}),0)
+@@ -152,20 +164,20 @@
+   assert.deepEqual(task.history.slice(0,-1),original.history)
+   assert.deepEqual(task.history.at(-1).fields,['title'])
+   await view(committed,['This copy matches','The task changed'])
+-  assert.deepEqual(snapshot(true),committed)
++  assert.deepEqual(await committedRead(),committed)
+ 
+   const revised=monday.replace('"revision": "r2"','"revision": "r3"')
+   assert.notEqual(revised,monday)
+   writeFileSync(join(vault,path),revised)
+-  const later=report('evidence pending',snapshot(true),['copies differ','copies differ'])
++  const later=report('evidence pending',await committedRead(),['copies differ','copies differ'])
+   assert.equal(later[1].local,'source changed')
+   assert.equal(later[1].head,'source changed')
+   sgit('commit','-m','Revise synthetic evidence only',path)
+-  const final=snapshot(true)
++  const final=await committedRead()
+   assert.equal(final.files[path],revised)
+   report('evidence committed',final,['source changed','source changed'])
+   await view(final,['The task changed','The task changed'])
+-  assert.deepEqual(snapshot(true),final)
++  assert.deepEqual(await committedRead(),final)
+ }
+ for(const root of ['crm','board']){
+   const dir=mkdtempSync(resolve('synthetic-'))
