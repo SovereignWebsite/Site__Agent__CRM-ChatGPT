@@ -1,0 +1,50 @@
+--- a/local.mjs
++++ b/local.mjs
+@@ -1,4 +1,4 @@
+-import {verifyRetries} from './retry.mjs'
++import {checkMain} from './main-view.mjs'
+ // Synthetic round trip only. This runner accepts no existing vault or draft.
+ import assert from 'node:assert/strict'
+ import {mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync} from 'node:fs'
+@@ -133,7 +133,7 @@
+     } finally {await browser.close()}
+   }
+   await view(initial)
+-  await verifyRetries({root,vault,id,seed,sgit,drafts,view})
++  await checkMain(initial,seed,'initial')
+   const monday=JSON.parse(drafts[0].json).text
+   const inspect=(work,head,i=0)=>readbackState(crm,work,head,drafts[i].json)
+   function report(step,head,expected){
+@@ -165,11 +165,13 @@
+   const dirty=report('before commit',old,['copies differ','copies differ'])
+   assert.deepEqual(dirty[0],{state:'copies differ',local:'same text',head:'same base'})
+   assert.equal(old.files[path],seed.files[path])
++  await checkMain(old,seed,'title pending')
+   await view(old,['The original task matches','The original task matches'])
+   assert.equal(text(join(vault,path)),monday)
+   sgit('commit','-m','Apply one synthetic title',path)
+   const committed=await committedRead()
+   assert.equal(committed.files[path],monday)
++  await checkMain(committed,seed,'title committed')
+   report('after commit',committed,['same text','source changed'])
+   const board=crm.taskBoard(crm.readVault(committed.files,{vault_id:id}),0)
+   const task=board.find(t=>t.id==='t-0042')
+@@ -185,12 +187,17 @@
+   const revised=monday.replace('"revision": "r2"','"revision": "r3"')
+   assert.notEqual(revised,monday)
+   writeFileSync(join(vault,path),revised)
+-  const later=report('evidence pending',await committedRead(),['copies differ','copies differ'])
++  const pending=await committedRead()
++  assert.equal(pending.files[path],monday)
++  await checkMain(pending,seed,'evidence pending')
++  const later=report('evidence pending',pending,['copies differ','copies differ'])
+   assert.equal(later[1].local,'source changed')
+   assert.equal(later[1].head,'source changed')
+   sgit('commit','-m','Revise synthetic evidence only',path)
+   const final=await committedRead()
+   assert.equal(final.files[path],revised)
++  assert.equal(JSON.parse(revised).title,task.title)
++  await checkMain(final,seed,'evidence committed')
+   report('evidence committed',final,['source changed','source changed'])
+   await view(final,['The task changed','The task changed'])
+   assert.deepEqual(await committedRead(),final)

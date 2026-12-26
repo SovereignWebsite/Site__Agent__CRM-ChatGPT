@@ -1,0 +1,10 @@
+cb71969b6b2284abdc0e4e90b38581d1d39f1229 crm/llm/agent.mjs
+37e5d2c107fda52c41a9e1612d9ca220686e5f96 crm/llm/llm.mjs
+eb33ce59b4ddec3c37926c2236b0af0550ef37c1 crm/llm/panel.mjs
+7f77648112cbbc84364b2bdd608c41737c2ea394 crm/llm/tools.mjs
+332199ebbcefb87281fdbbe1d8cc8671e5fc0f6d crm/model/crm.mjs
+cb30b69db14135399601ddfa56f36b1d63ac7a07 crm/site/demo/twin.json
+ba76477ca411fe21e81ee0eebb603df5c6966c04 crm/vault-app/admin.html
+7c35e210c77e029f7b314dcc6408b3c2ad97c535 crm/vault-app/app.html
+b36344820229cabe2512a7be94b233e2842161ca crm/vault-app/build.mjs
+89a7312c8749321c537c28c26f33eb5acf7f11e3 crm/tests/browser-vault-app-vov.cjs
