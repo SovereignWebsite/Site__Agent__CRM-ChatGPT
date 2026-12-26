@@ -1,0 +1,76 @@
+--- a/main-view.mjs
++++ b/main-view.mjs
+@@ -3,6 +3,10 @@
+ import {readFileSync} from 'node:fs'
+ import {createRequire} from 'node:module'
+ import host from './host.cjs'
++import {toggle,rapid,fileFocus,longTask} from './interaction.mjs'
++const control=process.argv.includes('--control')
++const extended=process.argv.includes('--long')
++const matrix=process.argv.includes('--matrix')
+ const {chromium}=createRequire(import.meta.url)('playwright')
+ const read=p=>readFileSync('main/'+p,'utf8')
+ const loader=read('loader/index.html')
+@@ -16,15 +20,16 @@
+   const browser=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{})
+   const failures=[]
+   try {
+-    for(const [width,base] of [[390,'subvaults/crm-ui/'],[1366,'crm-ui-fallback/']]){
++    const views=matrix?[[320,568],[390,844],[760,390],[1366,780]]:[[390,844]]
++    for(const [width,height] of views) for(const base of ['subvaults/crm-ui/','crm-ui-fallback/']){
+       const ui={[base+'app.css']:css,[base+'app.js']:js}
+-      const page=await browser.newPage({viewport:{width,height:844},offline:true})
++      const page=await browser.newPage({viewport:{width,height},offline:true})
+       page.setDefaultTimeout(5000)
+       page.on('pageerror',()=>failures.push('page error'))
+       await page.route('**/*',route=>{
+         const url=route.request().url()
+         if(url===site || url===site+'app') return route.fulfill({contentType:'text/html',
+-          body:url===site?'<style>body{margin:0}</style><iframe src="/app" style="border:none;width:100%;height:820px"></iframe>':loader})
++          body:url===site?'<style>body{margin:0}</style><iframe src="/app" style="border:none;width:100%;height:100vh"></iframe>':loader})
+         failures.push('unexpected request')
+         return route.abort()
+       })
+@@ -58,11 +63,14 @@
+           const task=JSON.parse(files[key])
+           const row=app.locator('details[data-path="'+key+'"]')
+           assert.equal(await row.locator('summary').innerText(),task.title)
+-          await row.locator('summary').press('Enter')
++          assert.equal(await toggle(row,'Enter'),true)
+           const text=await row.innerText()
+           for(const value of [task.owner,task.stage,task.next_step,key]) assert.ok(text.includes(value))
+         }
+       }
++      await rapid(rows,false,control)
++      await rapid(rows,true,control)
++      if(extended) await longTask(app.locator('details[data-path="'+path+'"]'))
+       await checkRows()
+       if(step==='evidence committed'){
+         for(const failed of [[other],[path,other],[]]){
+@@ -96,10 +104,12 @@
+       await app.locator('#nav [data-view="files"]').press('Enter')
+       await app.getByLabel('Filter files').fill(path)
+       await app.getByRole('button',{name:path,exact:true}).press('Enter')
++      await fileFocus(app,path,control)
+       const shown=JSON.parse(await app.locator('main pre').innerText())
+       assert.deepEqual(shown,record)
+       assert.ok((await app.evaluate(()=>window.__lists)).every(p=>p===''))
+       assert.deepEqual(failures,[])
++      console.log('PASS',step,path.split('/')[0],width,base,control?'first + BODY':'last + heading')
+       await page.close()
+     }
+     console.log('Main CRM | '+path.split('/')[0]+' | '+step+' | linked and fallback passed')
+--- a/offline.mjs
++++ b/offline.mjs
+@@ -4,6 +4,11 @@
+ for(const root of ['crm','board']){
+   const seed=splitFixture(root)
+   const snapshot={id:'alpha001',files:{...seed.files}}
++  if(process.argv.includes('--long')){
++    const task=JSON.parse(snapshot.files[seed.path])
++    task.next_step='Check this entry against the source. '.repeat(180).trim()
++    snapshot.files[seed.path]=JSON.stringify(task,null,2)+'\n'
++  }
+   await checkMain(snapshot,seed,'initial')
+   const record=JSON.parse(snapshot.files[seed.path])
+   record.x_evidence.revision='r3'

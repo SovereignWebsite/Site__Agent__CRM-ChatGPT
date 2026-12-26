@@ -1,0 +1,29 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -470,5 +470,16 @@
+ const toOrg = (id) => (id ? link(orgName(id), () => go({ view: 'org', id })) : '');
+ const toPerson = (id) => (id ? link(personName(id), () => go({ view: 'person', id })) : '');
+-function go(r) { trail.push(route); route = r; render(); window.scrollTo(0, 0); }
++function go(r) {
++  trail.push(route); route = r; render(); window.scrollTo(0, 0);
++  // Focus once on explicit task-file navigation. Refreshes must not move it.
++  if (r.view === 'file' && taskFile(r.path)) {
++    const heading = document.querySelector('#main h2.mono');
++    if (heading) {
++      heading.tabIndex = -1;
++      heading.focus({ preventScroll: true });
++      heading.scrollIntoView({ block: 'nearest' });
++    }
++  }
++}
+ function back() { route = trail.pop() || { view: 'overview' }; render(); }
+ 
+@@ -617,5 +628,7 @@
+     for (const task of tasks) {
+       const path = V.board_paths.tasks.get(task.id);
+-      const row = h('details', { 'data-path': path },
++      // Native grouping resolves consecutive activations before queued toggles.
++      // Keep the existing toggle listener for browsers without grouping.
++      const row = h('details', { name: 'crm-overview-task', 'data-path': path },
+         h('summary', { 'aria-describedby': 'task-status' }, unsecret(task.title || task.id)),
+         kv([['Owner', unsecret(task.owner || 'Unassigned')], ['Stage', unsecret(task.stage)],
