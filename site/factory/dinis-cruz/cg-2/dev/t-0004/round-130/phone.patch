@@ -1,0 +1,12 @@
+--- a/phone.mjs
++++ b/phone.mjs
+@@ -1,2 +1,3 @@
++import {checkPreview} from './preview.mjs'
+ // Create offline exercises from the disposable Tool build. No vault input.
+ import {mkdirSync,readFileSync,writeFileSync} from 'node:fs'
+@@ -55,4 +56,5 @@
+       assert.deepEqual(JSON.parse(await page.locator('main pre').innerText()),task)
+       await checkReturn(page,path,task,false,true)
++      await checkPreview(page,path,task,false,true)
+       await page.reload()
+       await page.locator('#nav [data-view="files"]').tap()

@@ -1,0 +1,29 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -859,10 +859,23 @@
+   return table([['Case', (o) => h('span', { class: 'mono' }, o.case)], ['Stage', (o) => st(o.stage)], ['Waits on', (o) => o.waits || ''], ['Since', (o) => day(o.since)], ['Next step', (o) => o.next_step || ''], ['Due', (o) => o.next_step_due || ''], ['Company', (o) => toOrg(o.org)], ['History', (o) => h('details', {}, h('summary', {}, `${(o.history || []).length} changes`), h('ul', {}, (o.history || []).map((x) => h('li', {}, `${day(x.at)} ${st(x.stage)}, waits ${x.waits}${x.by ? ', ' + x.by : ''}`))))]], rows, 'No onboarding cases.');
+ }
++let previewWarningId = 0;
+ function filesTable(rows) {
+   const canPreview = hasSg() && sg.ui && typeof sg.ui.preview === 'function';
+   function fileButton(f) {
+-    const button = link(f.name || f.path, () => {
+-      if (RAWTEXT[f.path] != null || !canPreview || /\.(md|markdown|txt)$/i.test(f.path)) go({ view: 'file', path: f.path });
+-      else sg.ui.preview(f.path).catch(() => {});
++    let request = 0, warning;
++    const button = link(f.name || f.path, async () => {
++      const current = ++request;
++      warning?.remove();
++      button.removeAttribute('aria-describedby');
++      if (RAWTEXT[f.path] != null || !canPreview || /\.(md|markdown|txt)$/i.test(f.path)) return go({ view: 'file', path: f.path });
++      try {
++        const result = await sg.ui.preview(f.path);
++        if (result !== false && result?.ok !== false && result?.success !== false && !result?.error) return;
++      } catch { /* Host errors can contain private paths or file contents. */ }
++      if (current !== request || !button.isConnected) return;
++      warning = h('div', { class: 'msg warn', role: 'alert', id: 'preview-warning-' + (++previewWarningId), style: 'grid-column:1/-1' },
++        'Preview unavailable. Activate this file again to retry.');
++      button.after(warning);
++      button.setAttribute('aria-describedby', warning.id);
+     });
+     button.dataset.filePath = f.path;

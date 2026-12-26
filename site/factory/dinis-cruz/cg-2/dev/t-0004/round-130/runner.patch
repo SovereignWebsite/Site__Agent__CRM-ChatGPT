@@ -1,0 +1,12 @@
+--- a/main-view.mjs
++++ b/main-view.mjs
+@@ -1,2 +1,3 @@
++import {checkPreview} from './preview.mjs'
+ // Read-only browser check. Accept synthetic snapshots from the local runner only.
+ import assert from 'node:assert/strict'
+@@ -113,4 +114,5 @@
+       assert.deepEqual(shown,record)
+       await checkReturn(app,path,record,original,matrix)
++      if(matrix) await checkPreview(app,path,record,process.argv.includes('--prior'))
+       assert.ok((await app.evaluate(()=>window.__lists)).every(p=>p===''))
+       assert.deepEqual(failures,[])
