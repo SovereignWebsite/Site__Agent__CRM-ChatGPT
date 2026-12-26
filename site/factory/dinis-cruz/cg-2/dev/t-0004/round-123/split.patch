@@ -1,0 +1,162 @@
+--- a/local.mjs
++++ b/local.mjs
+@@ -7,8 +7,8 @@
+ import {spawnSync} from 'node:child_process'
+ import {createRequire} from 'node:module'
+ import * as crm from './dev/crm/model/crm.mjs'
+-import {copy} from './copies.mjs'
+-import {committedTasks} from './committed-tasks.mjs'
++import {splitFixture,verifyPaths,verifyProposal} from './split-fixture.mjs'
++import {committedBoard} from './committed-tasks.mjs'
+ import {readbackState} from './readback-state.mjs'
+ const {chromium}=createRequire(import.meta.url)('playwright')
+ const cli=process.env.SGIT ? resolve(process.env.SGIT) : 'sgit'
+@@ -19,9 +19,9 @@
+ 
+ async function run(root,dir){
+   const vault=join(dir,'data')
+-  const seed=copy(root)
++  const seed=splitFixture(root)
+   const {path,other}=seed
+-  const folder=root+'/tasks'
++  const folders=['crm/tasks','board/tasks']
+   function sgit(cmd,...args){
+     // Never print init output or inherit session access. Only local operations.
+     const r=spawnSync(cli,[cmd,...args],{cwd:cmd==='init'?dir:vault,
+@@ -32,26 +32,26 @@
+   }
+   const id=sgit('init','--base-url','http://127.0.0.1:1','data').match(/Vault ID: ([a-z0-9]{8})\b/)?.[1]
+   assert.ok(id,'No local fixture ID')
+-  mkdirSync(join(vault,folder),{recursive:true})
+-  for(const key of seed.list) writeFileSync(join(vault,key),seed.files[key],{flag:'wx'})
+-  sgit('commit','-m','Synthetic r2',path,other)
++  for(const folder of folders) mkdirSync(join(vault,folder),{recursive:true})
++  for(const key of Object.keys(seed.files)) writeFileSync(join(vault,key),seed.files[key],{flag:'wx'})
++  sgit('commit','-m','Synthetic r2',path,other,'manifest.json')
+ 
+   function working(){
+-    const list=readdirSync(join(vault,folder)).map(name=>folder+'/'+name)
+-    assert.deepEqual(list.sort(),[path,other])
+-    const files=Object.fromEntries(list.map(p=>[p,text(join(vault,p))]))
++    const list=folders.flatMap(folder=>readdirSync(join(vault,folder)).map(name=>folder+'/'+name))
++    assert.deepEqual(list.sort(),[path,other].sort())
++    const files=Object.fromEntries(['manifest.json',...list].map(p=>[p,text(join(vault,p))]))
+     assert.equal(files[other],seed.files[other])
+     return {id,list,files}
+   }
+   async function committedRead(){
+-    const result=await committedTasks(crm,{
++    const result=await committedBoard(crm,{
+       id,
+       history:()=>JSON.parse(sgit('history','log','-n','1','--json')),
+-      list:prefix=>JSON.parse(sgit('ls','--json',prefix)).map(e=>e.path).sort(),
++      list:()=>JSON.parse(sgit('ls','--json')).map(e=>e.path).sort(),
+       readText:p=>sgit('cat',p)
+-    },root)
++    })
+     assert.equal(result.state,'complete')
+-    assert.deepEqual(result.snapshot.list,[path,other])
++    verifyPaths(result.snapshot,seed)
+     assert.equal(result.snapshot.files[other],seed.files[other])
+     return result.snapshot
+   }
+@@ -61,7 +61,8 @@
+   const errors=[]
+   // Use a new page and browser context for each committed snapshot. Substitute
+   // only the generated source ID and two local task texts in the mock host.
+-  async function view(source,states){
++  async function view(source,states,reissue=false){
++    verifyPaths(source,seed)
+     const template=text(root==='crm'?'practice.html':'board.html')
+     const marker="vaultId:'alpha001'"
+     const data=/^  const \{files,path,other\}=.*$/gm
+@@ -88,6 +89,8 @@
+       const field=page.getByLabel('Proposed title')
+       await field.waitFor()
+       assert.equal(await page.evaluate(p=>RAWTEXT[p],path),source.files[path])
++      const locations=await page.evaluate(()=>['t-0042','t-0043','t-0099'].map(key=>CRM.taskPath(V,key)))
++      assert.deepEqual(locations,[path,other,other.replace('t-0043','t-0099')])
+       if(!states){
+         for(const title of titles){
+           await field.fill(title)
+@@ -95,6 +98,7 @@
+           const [f]=await Promise.all([page.waitForEvent('download'),
+             page.getByRole('button',{name:'Download draft JSON'}).press('Enter')])
+           const json=text(await f.path())
++          verifyProposal(json,source,seed,title)
+           const draft=JSON.parse(json)
+           assert.equal(draft.ref,'crm:'+id+'/task/t-0042')
+           assert.equal(draft.path,path)
+@@ -114,6 +118,16 @@
+           assert.ok(msg.startsWith(states[i]))
+         }
+         assert.equal(await field.inputValue(),'')
++        if(reissue){
++          const title='Confirm Wednesday'
++          await field.fill(title)
++          await page.getByRole('button',{name:'Preview title'}).press('Enter')
++          const [fresh]=await Promise.all([page.waitForEvent('download'),
++            page.getByRole('button',{name:'Download draft JSON'}).press('Enter')])
++          const json=text(await fresh.path())
++          verifyProposal(json,source,seed,title)
++          assert.equal(JSON.parse(JSON.parse(json).text).x_evidence.revision,'r3')
++        }
+       }
+       assert.deepEqual(errors,[])
+     } finally {await browser.close()}
+--- a/retry.mjs
++++ b/retry.mjs
+@@ -4,16 +4,14 @@
+ import {join} from 'node:path'
+ import * as crm from './dev/crm/model/crm.mjs'
+ import {committedBoard} from './committed-tasks.mjs'
++import {verifyPaths} from './split-fixture.mjs'
+ import {checkDownload} from './check-download.mjs'
+ 
+ export async function verifyRetries({root,vault,id,seed,sgit,drafts,view}) {
+   const {path,other,files,list} = seed
+   const revised = Object.fromEntries(list.map(p=>[p,files[p].replace('"revision": "r2"','"revision": "r3"')]))
+   for (const p of list) assert.notEqual(revised[p],files[p])
+-  const manifest = JSON.stringify({schema:'crm.vault/1',synthetic:true,layout:'board/1'})
+-  writeFileSync(join(vault,'manifest.json'),manifest,{flag:'wx'})
+-  sgit('commit','-m','Declare the synthetic board','manifest.json')
+-
++  const original=drafts.map(d=>d.json)
+   function commit(records) {
+     for (const p of list) writeFileSync(join(vault,p),records[p])
+     sgit('commit','-m','Replace both synthetic evidence revisions',path,other)
+@@ -28,8 +26,10 @@
+     },
+     readText:p=>sgit('cat',p)
+   }
+-  const unused = root==='crm'?'board':'crm'
+-  assert.deepEqual(JSON.parse(sgit('ls','--json',unused+'/tasks')),[])
++  for(const key of list){
++    const folder=key.slice(0,key.lastIndexOf('/'))
++    assert.deepEqual(JSON.parse(sgit('ls','--json',folder)).map(e=>e.path),[key])
++  }
+   const start = await committedBoard(crm,reader)
+   assert.equal(start.state,'complete')
+   assert.equal(start.open,2)
+@@ -60,7 +60,7 @@
+           commit(revised)
+           moved = true
+         }
+-        return mode==='sibling first'?inventory.reverse():inventory
++        return inventory.sort((a,b)=>order.indexOf(a)-order.indexOf(b))
+       },
+       readText(p) {
+         const text = reader.readText(p)
+@@ -88,8 +88,10 @@
+     assert.equal(retry.open,2)
+     for (const p of list) assert.equal(retry.snapshot.files[p],revised[p])
+     assert.deepEqual(compare(retry.snapshot),['source changed','source changed'])
+-    await view(retry.snapshot,['The task changed','The task changed'])
+-    console.log(root+' | '+mode+' | changed only | fresh list, two r3 tasks, both drafts stale')
++    verifyPaths(retry.snapshot,seed)
++    await view(retry.snapshot,['The task changed','The task changed'],true)
++    assert.deepEqual(drafts.map(d=>d.json),original)
++    console.log(root+' | '+mode+' | changed only | fresh list, two r3 tasks, both drafts stale, new draft at '+path)
+     commit(files)
+   }
+ }
