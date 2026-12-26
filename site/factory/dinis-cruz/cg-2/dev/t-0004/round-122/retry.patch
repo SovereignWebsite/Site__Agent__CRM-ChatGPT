@@ -1,0 +1,15 @@
+--- a/local.mjs
++++ b/local.mjs
+@@ -1,3 +1,4 @@
++import {verifyRetries} from './retry.mjs'
+ // Synthetic round trip only. This runner accepts no existing vault or draft.
+ import assert from 'node:assert/strict'
+ import {mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync} from 'node:fs'
+@@ -118,6 +119,7 @@
+     } finally {await browser.close()}
+   }
+   await view(initial)
++  await verifyRetries({root,vault,id,seed,sgit,drafts,view})
+   const monday=JSON.parse(drafts[0].json).text
+   const inspect=(work,head,i=0)=>readbackState(crm,work,head,drafts[i].json)
+   function report(step,head,expected){
