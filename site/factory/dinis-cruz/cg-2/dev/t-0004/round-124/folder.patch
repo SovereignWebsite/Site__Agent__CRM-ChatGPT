@@ -1,0 +1,53 @@
+--- a/check-download.mjs
++++ b/check-download.mjs
+@@ -1,8 +1,6 @@
+ import {compareCaptured, previewCaptured} from './title-preview.mjs'
+ 
+-// Read-only comparison of the exact practice download. The trusted source ID
+-// and complete fresh snapshot come from the caller, never from the download.
+-export function checkDownload(crm, vaultId, fresh, json) {
++function parseDownload(json) {
+   const draft = JSON.parse(json)
+   if (!draft || typeof draft !== 'object' ||
+       Object.keys(draft).sort().join('|') !== 'baseText|path|ref|text' ||
+@@ -10,6 +8,27 @@
+       JSON.stringify(draft, null, 2) + '\n' !== json)
+     throw Error('Expected an unmodified practice file format')
+ 
++  return draft
++}
++
++// A reason to refuse comparison. This cannot establish a move or authenticate
++// a draft. Never resolve another path using a value from the selected file.
++export function namesOtherFolder(json, ref, path) {
++  const draft = parseDownload(json)
++  const match = /^(crm|board)\/tasks\/([a-zA-Z0-9_-]+)\.json$/.exec(path)
++  if (!match || draft.ref !== ref || !ref.endsWith('/task/'+match[2])) return false
++  const alternate = match[1] === 'crm' ? 'board' : 'crm'
++  if (draft.path !== alternate+'/tasks/'+match[2]+'.json') return false
++  return [draft.baseText,draft.text].every(text => {
++    const task = JSON.parse(text)
++    return task?.schema === 'crm.task/1' && task.id === match[2]
++  })
++}
++
++// Read-only comparison of the exact practice download. The trusted source ID
++// and complete fresh snapshot come from the caller, never from the download.
++export function checkDownload(crm, vaultId, fresh, json) {
++  const draft = parseDownload(json)
+   const current = compareCaptured(crm, vaultId, fresh, draft)
+   const base = compareCaptured(crm, vaultId, fresh, {...draft, text:draft.baseText})
+   // An obsolete base cannot establish anything about the current task.
+--- a/reopen.js
++++ b/reopen.js
+@@ -172,6 +172,10 @@
+             return
+           }
+           const json = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(bytes)
++          if (practiceCheck.namesOtherFolder(json, review.ref, path)) {
++            notice.textContent = 'Cannot compare. This file names a different task folder. Review the current task before making a new draft.'
++            return
++          }
+           const draft = JSON.parse(json)
+           if (draft?.path !== path || draft?.ref !== review.ref) throw Error()
+           const state = practiceCheck.checkDownload(CRM, source.id, snapshot(), json)
