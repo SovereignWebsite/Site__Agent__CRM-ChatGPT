@@ -1,0 +1,40 @@
+--- a/main-view.mjs
++++ b/main-view.mjs
+@@ -3,6 +3,8 @@
+ import {readFileSync} from 'node:fs'
+ import {createRequire} from 'node:module'
+ import host from './host.cjs'
++import {checkReturn} from './return.mjs'
++const original=process.argv.includes('--original')
+ import {toggle,rapid,fileFocus,longTask} from './interaction.mjs'
+ const control=process.argv.includes('--control')
+ const extended=process.argv.includes('--long')
+@@ -42,8 +44,10 @@
+           const items=await list(prefix)
+           return window.emptyBoard?items.filter(item=>!item.path.includes('/tasks/')):items
+         }
++        window.textReads=0
+         window.failedPaths=[]
+         window.sg.vfs.readText=async p=>{
++          window.textReads++
+           if(window.failedPaths.includes(p)) throw Error('Synthetic task read failure')
+           return read(p)
+         }
+@@ -102,14 +106,15 @@
+         }
+       }
+       await app.locator('#nav [data-view="files"]').press('Enter')
+-      await app.getByLabel('Filter files').fill(path)
++      await app.getByLabel('Filter files').fill('t-0042')
+       await app.getByRole('button',{name:path,exact:true}).press('Enter')
+       await fileFocus(app,path,control)
+       const shown=JSON.parse(await app.locator('main pre').innerText())
+       assert.deepEqual(shown,record)
++      await checkReturn(app,path,record,original,matrix)
+       assert.ok((await app.evaluate(()=>window.__lists)).every(p=>p===''))
+       assert.deepEqual(failures,[])
+-      console.log('PASS',step,path.split('/')[0],width,base,control?'first + BODY':'last + heading')
++      console.log('PASS',step,path.split('/')[0],width,base,original?'filter lost + BODY':'filter + exact path or fallback')
+       await page.close()
+     }
+     console.log('Main CRM | '+path.split('/')[0]+' | '+step+' | linked and fallback passed')

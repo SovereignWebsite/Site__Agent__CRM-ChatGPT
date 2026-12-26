@@ -1,0 +1,68 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -482,5 +482,30 @@
+   }
+ }
+-function back() { route = trail.pop() || { view: 'overview' }; render(); }
++// Keep the literal search only for this visit. File paths are already in
++// the navigation trail. Never use a displayed name as a return address.
++const fileFilters = new WeakMap();
++function back() {
++  const from = route;
++  route = trail.pop() || { view: 'overview' };
++  render();
++  if (route.view !== 'files' || from.view !== 'file') return;
++  const filter = document.getElementById('file-filter');
++  if (!filter) return;
++  const match = Array.from(document.querySelectorAll('#main button[data-file-path]'))
++    .find(button => button.dataset.filePath === from.path);
++  if (!match) {
++    const note = h('p', { id: 'file-return-note', class: 'note' },
++      'The previous path is no longer listed. Check the filter or choose another file.');
++    filter.after(note);
++    filter.setAttribute('aria-describedby', note.id);
++    filter.addEventListener('input', () => {
++      note.remove();
++      filter.removeAttribute('aria-describedby');
++    }, { once: true });
++  }
++  const target = match || filter;
++  target.focus({ preventScroll: true });
++  target.scrollIntoView({ block: 'center' });
++}
+ 
+ const VIEWS = [
+@@ -797,10 +822,13 @@
+     return h('div', {}, h('h2', {}, 'Decisions'), ds.length ? ds.map(decisionCard) : h('p', { class: 'note' }, 'No decisions waiting.'));
+   },
+-  files() {
+-    let q = '';
++  files(visit) {
+     const box = h('div', {});
+-    const draw = () => box.replaceChildren(filesTable(ALL.filter((f) => !q || f.path.toLowerCase().includes(q)).sort((a, b) => a.path.localeCompare(b.path))));
+-    const s = h('input', { type: 'search', placeholder: 'Filter by path', 'aria-label': 'Filter files' });
+-    s.addEventListener('input', () => { q = s.value.trim().toLowerCase(); draw(); });
++    const s = h('input', { id: 'file-filter', type: 'search', placeholder: 'Filter by path', 'aria-label': 'Filter files' });
++    s.value = fileFilters.get(visit) || '';
++    function draw() {
++      const q = s.value.trim().toLowerCase();
++      box.replaceChildren(filesTable(ALL.filter(f => f.path.toLowerCase().includes(q)).sort((a, b) => a.path.localeCompare(b.path))));
++    }
++    s.addEventListener('input', () => { fileFilters.set(visit, s.value); draw(); });
+     draw();
+     return h('div', {}, h('h2', {}, 'All files'), s, box);
+@@ -833,5 +861,13 @@
+ function filesTable(rows) {
+   const canPreview = hasSg() && sg.ui && typeof sg.ui.preview === 'function';
+-  return table([['Path', (f) => link(f.name || f.path, () => (RAWTEXT[f.path] != null || !canPreview || /\.(md|markdown|txt)$/i.test(f.path) ? go({ view: 'file', path: f.path }) : sg.ui.preview(f.path).catch(() => {}))), 'wrap'], ['Size', (f) => (f.size != null ? f.size.toLocaleString() + ' B' : '')]], rows, 'No files.');
++  function fileButton(f) {
++    const button = link(f.name || f.path, () => {
++      if (RAWTEXT[f.path] != null || !canPreview || /\.(md|markdown|txt)$/i.test(f.path)) go({ view: 'file', path: f.path });
++      else sg.ui.preview(f.path).catch(() => {});
++    });
++    button.dataset.filePath = f.path;
++    return button;
++  }
++  return table([['Path', fileButton, 'wrap'], ['Size', (f) => (f.size != null ? f.size.toLocaleString() + ' B' : '')]], rows, 'No files.');
+ }
+ 

@@ -1,0 +1,22 @@
+--- a/phone.mjs
++++ b/phone.mjs
+@@ -5,6 +5,7 @@
+ import assert from 'node:assert/strict'
+ import {createRequire} from 'node:module'
+ import {pathToFileURL} from 'node:url'
++import {checkReturn} from './return.mjs'
+ import {fileFocus,rapid} from './interaction.mjs'
+ 
+ const read=name=>readFileSync('main/'+name,'utf8')
+@@ -52,6 +53,11 @@
+       await page.getByRole('button',{name:path,exact:true}).tap()
+       await fileFocus(page,path,false)
+       assert.deepEqual(JSON.parse(await page.locator('main pre').innerText()),task)
++      await checkReturn(page,path,task,false,true)
++      await page.reload()
++      await page.locator('#nav [data-view="files"]').tap()
++      assert.equal(await page.getByLabel('Filter files').inputValue(),'')
++      assert.equal(await page.locator('main table button.link').count(),3)
+       assert.deepEqual(errors,[])
+       await page.close()
+     }
