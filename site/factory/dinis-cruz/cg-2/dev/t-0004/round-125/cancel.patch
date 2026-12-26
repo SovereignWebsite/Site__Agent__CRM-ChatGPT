@@ -1,0 +1,25 @@
+--- a/reopen.js
++++ b/reopen.js
+@@ -152,12 +152,19 @@
+         h('p', {}, 'Choose a practice JSON file to compare with this loaded task. Refresh tasks first for a new read. Nothing is uploaded or applied.'),
+         h('label', {}, 'Check a downloaded draft', picker), notice)
+       let selection = 0
++      function noSelection() {
++        // Cancel any pending comparison as well as the last visible result.
++        ++selection
++        if (!row.open || !panel.isConnected || source.signal.aborted) return
++        notice.textContent = 'No file selected. Choose a draft to compare.'
++        if (document.activeElement === picker) revealFocused()
++      }
++      picker.addEventListener('cancel', noSelection)
+       picker.addEventListener('change', async () => {
+-        const ticket = ++selection
+         const file = picker.files[0]
+         picker.value = ''
+-        notice.textContent = ''
+-        if (!file) return
++        if (!file) return noSelection()
++        const ticket = ++selection
+         notice.textContent = 'Checking the selected file…'
+         const active = () => ticket === selection && row.open && panel.isConnected && !source.signal.aborted
+         try {
