@@ -1,0 +1,93 @@
+--- a/run.mjs
++++ b/run.mjs
+@@ -1,3 +1,3 @@
+-// Run from the parent of round132. Only generated offline files are used.
++// Run from the parent of round133. Only generated offline files are used.
+ import assert from 'node:assert/strict'
+ import {createRequire} from 'node:module'
+@@ -7,14 +7,15 @@
+ const browser=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{})
+ const sizes=[[320,568],[390,844],[760,390],[1366,780]]
+-const variants=['control','dev','dev-fallback']
+-if(existsSync('round131/focus')) variants.push('focus','focus-fallback')
++const variants=['dev','dev-fallback']
++if(existsSync('round132/focus')) variants.push('focus','focus-fallback')
+ const selection=process.argv.slice(2)
++const control=selection[0]==='--prior'
++if(control) selection.shift()
+ for(const name of selection) assert.ok(variants.includes(name))
+ 
+ async function check(copy,root,revision,width,height){
+-  const control=copy==='control'
+   const touch=width<600
+   const page=await browser.newPage({viewport:{width,height},offline:true,hasTouch:touch,isMobile:touch})
+-  const dir=control?'round131/dev':'round132/'+copy
++  const dir=(control?'round132/':'round133/')+copy
+   const url=pathToFileURL(dir+'/exercise/'+root+'-'+revision+'.html').href
+   const errors=[]
+@@ -40,4 +41,5 @@
+       const bottom=height+offsetTop
+       return {height,layout:innerHeight,focused:b===document.activeElement,
++        gap:r.top-Math.max(nav,offsetTop),
+         clear:r.top>=Math.max(nav,offsetTop) && r.bottom<=bottom+1,
+         below:alert?Math.ceil(alert.getBoundingClientRect().bottom-bottom):null,
+@@ -76,9 +78,44 @@
+     const short={320:360,390:440,760:320,1366:480}[width]
+     const baseline=await page.evaluate(()=>window.__lists.length)
++    if(touch){
++      const original=await warning.getAttribute('id')
++      await page.setViewportSize({width:height,height:width})
++      await page.waitForTimeout(250)
++      const landscape=await position()
++      assert.ok(landscape.focused && landscape.layout===width && landscape.below!==null)
++      assert.equal(landscape.gap<0,control,JSON.stringify(landscape))
++      if(!control) assert.ok(landscape.clear && landscape.below<=0 && !landscape.overflow,JSON.stringify(landscape))
++      assert.equal(await warning.getAttribute('id'),original)
++      await page.setViewportSize({width,height})
++      await page.waitForTimeout(250)
++      const portrait=await position()
++      assert.ok(portrait.focused && portrait.clear && portrait.below!==null && portrait.below<=0,JSON.stringify(portrait))
++      assert.equal(await warning.getAttribute('id'),original)
++      // Moving the page manually must not trigger a resize correction.
++      const manual=await page.evaluate(()=>{window.scrollBy(0,180);return window.scrollY})
++      await page.waitForTimeout(250)
++      assert.equal(await page.evaluate(()=>window.scrollY),manual)
++      assert.ok(await focus(target))
++      await page.evaluate(()=>window.scrollBy(0,-180))
++      // The file without a warning owns focus during a second rotation.
++      await page.keyboard.press('Shift+Tab')
++      const sibling=rows.nth(31)
++      assert.ok(await focus(sibling))
++      await page.setViewportSize({width:height,height:width})
++      await page.waitForTimeout(250)
++      assert.ok(await focus(sibling))
++      await page.setViewportSize({width,height})
++      await page.waitForTimeout(250)
++      assert.ok(await focus(sibling))
++      await target.focus()
++      await bottom()
++      await warning.evaluate(el=>el.scrollIntoView({block:'end'}))
++      console.log('ROTATE',copy,root,revision,width,'gap',landscape.gap)
++    }
+     await page.setViewportSize({width,height:short})
+     await page.waitForTimeout(250)
+     const after=await position()
+     assert.ok(after.focused && after.below!==null && after.layout===short,JSON.stringify(after))
+-    assert.equal(after.below>0,control,JSON.stringify(after))
++    assert.ok(after.below<=0,JSON.stringify(after))
+     if(!control) assert.ok(after.clear && !after.overflow,JSON.stringify(after))
+     await page.setViewportSize({width,height})
+@@ -97,5 +134,5 @@
+       assert.ok(zoom.layout===height && zoom.height<before.height && zoom.focused &&
+         zoom.below!==null,JSON.stringify(zoom))
+-      assert.equal(zoom.below>0,control,JSON.stringify(zoom))
++      assert.ok(zoom.below<=0,JSON.stringify(zoom))
+       if(!control) assert.ok(zoom.clear,JSON.stringify(zoom))
+       await session.send('Emulation.setPageScaleFactor',{pageScaleFactor:1})
+@@ -165,5 +202,5 @@
+   for(const copy of selection.length?selection:variants){
+     for(const root of ['crm','board']) for(const rev of ['r2','r3']){
+-      for(const [w,h] of sizes) await check(copy,root,rev,w,h)
++      for(const [w,h] of sizes) if(!control || w<600) await check(copy,root,rev,w,h)
+     }
+   }
