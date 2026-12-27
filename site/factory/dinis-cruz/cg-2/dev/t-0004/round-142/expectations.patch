@@ -1,0 +1,36 @@
+--- a/retry.mjs
++++ b/retry.mjs
+@@ -31,5 +31,5 @@
+   const bottom=el=>el.evaluate(b=>b.scrollIntoView({block:'end'}))
+   const session=await page.context().newCDPSession(page)
+-  const message='Preview unavailable. Activate this file again to retry.'
++  const message='File 33 of 65. Preview failed. Activate again to retry.'
+   // Identical text alone cannot distinguish a fresh warning from a stale one.
+   async function inspectRetry(expected) {
+--- a/overlap.mjs
++++ b/overlap.mjs
+@@ -10,5 +10,5 @@
+ else for(const copy of args) assert.ok(variants.includes(copy))
+ const browser=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{})
+-const message='Preview unavailable. Activate this file again to retry.'
++const message=i=>`File ${33+i} of 65. Preview failed. Activate again to retry.`
+ async function run(copy,root,revision,width,height){
+   const url=pathToFileURL('round137/'+copy+'/exercise/'+root+'-'+revision+'.html').href
+@@ -93,9 +93,9 @@
+         }
+         assert.ok(id)
+-        assert.equal(button.description.value,message)
+         assert.equal(relation.relatedNodes.length,1)
+         const ref=relation.relatedNodes[0]
+         assert.equal(ref.idref,id)
+         assert.ok(await row.evaluate(el=>el.nextElementSibling.id===el.getAttribute('aria-describedby')),'Wrong file owns this warning')
++        assert.equal(button.description.value,message(i))
+         const alert=alerts.find(n=>n.backendDOMNodeId===ref.backendDOMNodeId)
+         assert.ok(alert)
+@@ -129,5 +129,5 @@
+     const pair=await inspect(1,[0,1],2)
+     if(control){
+-      // Both sentences match. Exchange only the links and leave focus intact.
++      // Exchange only the links and leave focus intact.
+       const swap=()=>rows.evaluateAll(buttons=>{
+         const [x,y]=buttons.slice(32,34)

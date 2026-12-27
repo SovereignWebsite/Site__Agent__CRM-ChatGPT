@@ -1,0 +1,96 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -903,59 +903,38 @@
+ window.addEventListener('resize', onFileViewportResize);
+ window.visualViewport?.addEventListener('resize', onFileViewportResize);
+-// At pinch zoom the same fractional edge can result from native alignment
+-// or a later scroll away. Remember a settled edge only during this preview.
+-function watchFileEdge(button) {
++// Scroll intent belongs to the focused row, even if the host takes
++// a long time to reply. Weak keys let discarded rows be collected.
++const fileEdges = new WeakMap();
++function observeFileEdge() {
++  const el = document.activeElement;
++  if (!el?.matches('button[data-file-path]:focus-visible')) return;
+   const view = window.visualViewport;
+-  if (!view || view.scale <= 1) return null;
+-  let sample;
+-  function observe() {
+-    const el = document.activeElement;
+-    if (!el?.matches('button[data-file-path]:focus-visible')) { sample = null; return; }
+-    const { bottom, edge } = fileClearance(el);
+-    if (Math.abs(bottom - edge) > 1.5) { sample = null; return; }
+-    if (sample && sample.el === el && sample.height === view.height &&
+-        sample.position === edge + scrollY && sample.pageTop > view.pageTop) return;
+-    sample = { el, height: view.height, position: edge + scrollY, pageTop: view.pageTop };
+-  }
+-  const events = new AbortController();
+-  const options = { signal: events.signal, passive: true };
+-  window.addEventListener('scroll', observe, options);
+-  view.addEventListener('scroll', observe, options);
+-  document.addEventListener('focusin', () => { sample = null; }, options);
+-  // Bound local observation even when the host never answers. The preview
+-  // itself can still complete after observation ends.
+-  const removed = new MutationObserver(() => { if (!button.isConnected) stop(); });
+-  removed.observe(document.getElementById('main'), { childList: true, subtree: true });
+-  const timer = setTimeout(stop, 30000);
+-  function stop() {
+-    clearTimeout(timer);
+-    removed.disconnect();
+-    events.abort();
+-  }
+-  return {
+-    stop,
+-    moved: (el, rect) => sample && sample.el === el && sample.height === view.height &&
+-      sample.position === rect.edge + scrollY && sample.pageTop > view.pageTop && rect.edge > rect.bottom
+-  };
+-}
++  if (!view || view.scale <= 1) return fileEdges.delete(el);
++  const { bottom, edge } = fileClearance(el);
++  if (Math.abs(bottom - edge) > 1.5) return fileEdges.delete(el);
++  if (fileMovedAway(el, { bottom, edge })) return;
++  fileEdges.set(el, { height: view.height, scale: view.scale, position: edge + scrollY, pageTop: view.pageTop });
++}
++function fileMovedAway(el, rect) {
++  const view = window.visualViewport;
++  const sample = fileEdges.get(el);
++  return sample && sample.height === view.height && sample.scale === view.scale &&
++    sample.position === rect.edge + scrollY && sample.pageTop > view.pageTop && rect.edge > rect.bottom;
++}
++window.addEventListener('scroll', observeFileEdge, { passive: true });
++window.visualViewport?.addEventListener('scroll', observeFileEdge, { passive: true });
+ function filesTable(rows) {
+   const canPreview = hasSg() && sg.ui && typeof sg.ui.preview === 'function';
+   function fileButton(f) {
+-    let request = 0, warning, pending;
++    let request = 0, warning;
+     const button = link(f.name || f.path, async () => {
+       const current = ++request;
+-      pending?.stop();
+       warning?.remove();
+       button.removeAttribute('aria-describedby');
+       if (RAWTEXT[f.path] != null || !canPreview || /\.(md|markdown|txt)$/i.test(f.path)) return go({ view: 'file', path: f.path });
+-      const watch = pending = watchFileEdge(button);
+       try {
+         const result = await sg.ui.preview(f.path);
+         if (result !== false && result?.ok !== false && result?.success !== false && !result?.error) return;
+       } catch { /* Host errors can contain private paths or file contents. */ }
+-      finally {
+-        watch?.stop();
+-        if (pending === watch) pending = null;
+-      }
+       if (current !== request || !button.isConnected) return;
+       warning = h('div', { class: 'msg warn', role: 'alert', id: 'preview-warning-' + (++previewWarningId), style: 'grid-column:1/-1' },
+@@ -976,5 +955,5 @@
+       revealFileWarning(button, warning);
+       if (before && before.room >= 0 && before.edge <= visibleBottom && active === document.activeElement &&
+-          !watch?.moved(active, before)) {
++          !fileMovedAway(active, before)) {
+         const { room, bottom, edge } = fileClearance(active);
+         const clipped = (keepWarning ? own.getBoundingClientRect().bottom : edge) - bottom;
+@@ -984,4 +963,5 @@
+     button.dataset.filePath = f.path;
+     button.addEventListener('focus', () => {
++      fileEdges.delete(button);
+       const current = warning;
+       if (!current?.isConnected || !button.matches(':focus-visible')) return;
