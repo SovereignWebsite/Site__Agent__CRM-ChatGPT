@@ -1,0 +1,13 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -920,4 +920,10 @@
+     });
+     button.dataset.filePath = f.path;
++    button.addEventListener('focus', () => {
++      const current = warning;
++      if (!current?.isConnected || !button.matches(':focus-visible')) return;
++      // Let native Tab scrolling finish before measuring the sticky navigation.
++      requestAnimationFrame(() => revealFileWarning(button, current, true));
++    });
+     return button;
+   }
