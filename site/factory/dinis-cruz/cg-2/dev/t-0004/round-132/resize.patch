@@ -1,0 +1,41 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -860,4 +860,28 @@
+ }
+ let previewWarningId = 0;
++function revealFileWarning(button, warning) {
++  if (!button.isConnected || document.activeElement !== button ||
++      button.getAttribute('aria-describedby') !== warning.id) return;
++  const viewport = window.visualViewport;
++  const top = viewport?.offsetTop || 0;
++  const bottom = top + (viewport?.height || innerHeight);
++  const clipped = warning.getBoundingClientRect().bottom - bottom;
++  if (clipped <= 0) return;
++  // In a very short viewport keep the file button reachable above the warning.
++  const navBottom = document.getElementById('nav').getBoundingClientRect().bottom;
++  const room = button.getBoundingClientRect().top - Math.max(top, navBottom);
++  if (room > 0) window.scrollBy(0, Math.min(Math.floor(room), Math.ceil(clipped) + 8));
++}
++let fileWarningFrame;
++function onFileViewportResize() {
++  cancelAnimationFrame(fileWarningFrame);
++  const button = document.activeElement;
++  if (!button?.matches('button[data-file-path]')) return;
++  const warning = button.nextElementSibling;
++  if (!warning?.id.startsWith('preview-warning-')) return;
++  fileWarningFrame = requestAnimationFrame(() => revealFileWarning(button, warning));
++}
++window.addEventListener('resize', onFileViewportResize);
++window.visualViewport?.addEventListener('resize', onFileViewportResize);
+ function filesTable(rows) {
+   const canPreview = hasSg() && sg.ui && typeof sg.ui.preview === 'function';
+@@ -878,8 +902,5 @@
+       button.after(warning);
+       button.setAttribute('aria-describedby', warning.id);
+-      if (document.activeElement === button && warning.getBoundingClientRect().bottom > innerHeight) {
+-        warning.style.scrollMarginBlockEnd = '8px';
+-        warning.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+-      }
++      revealFileWarning(button, warning);
+     });
+     button.dataset.filePath = f.path;
