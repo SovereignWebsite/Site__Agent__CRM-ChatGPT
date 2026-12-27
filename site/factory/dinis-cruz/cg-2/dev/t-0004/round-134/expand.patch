@@ -1,0 +1,44 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -860,5 +860,5 @@
+ }
+ let previewWarningId = 0;
+-function revealFileWarning(button, warning, resized = false) {
++function revealFileWarning(button, warning, reflow = false) {
+   if (!button.isConnected || document.activeElement !== button ||
+       button.getAttribute('aria-describedby') !== warning.id) return;
+@@ -869,5 +869,5 @@
+   const room = button.getBoundingClientRect().top - Math.max(top, navBottom);
+   // A wider list can wrap onto fewer lines and move the file above the sticky nav.
+-  if (resized && room < 0) {
++  if (reflow && room < 0) {
+     window.scrollBy(0, Math.floor(room) - 8);
+     return;
+@@ -878,12 +878,22 @@
+   if (room > 0) window.scrollBy(0, Math.min(Math.floor(room), Math.ceil(clipped) + 8));
+ }
+-let fileWarningFrame;
++function fileViewport() {
++  const view = window.visualViewport;
++  return { width: innerWidth, height: view?.height || innerHeight, scale: view?.scale || 1 };
++}
++let fileWarningFrame, lastFileViewport = fileViewport();
+ function onFileViewportResize() {
+   cancelAnimationFrame(fileWarningFrame);
+   const button = document.activeElement;
+-  if (!button?.matches('button[data-file-path]')) return;
+-  const warning = button.nextElementSibling;
+-  if (!warning?.id.startsWith('preview-warning-')) return;
+-  fileWarningFrame = requestAnimationFrame(() => revealFileWarning(button, warning, true));
++  const warning = button?.matches('button[data-file-path]') && button.nextElementSibling;
++  fileWarningFrame = requestAnimationFrame(() => {
++    // Compare settled frames. Both viewport listeners can report the same change.
++    const before = lastFileViewport;
++    const now = lastFileViewport = fileViewport();
++    if (!warning || !warning.id.startsWith('preview-warning-')) return;
++    const reflow = now.width !== before.width || now.scale !== before.scale;
++    // More vertical space alone should never undo a deliberate swipe.
++    if (reflow || now.height < before.height) revealFileWarning(button, warning, reflow);
++  });
+ }
+ window.addEventListener('resize', onFileViewportResize);
