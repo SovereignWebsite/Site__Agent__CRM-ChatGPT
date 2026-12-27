@@ -1,0 +1,29 @@
+--- a/phone.mjs
++++ b/phone.mjs
+@@ -12,7 +12,8 @@
+ const read=name=>readFileSync('main/'+name,'utf8')
+ const loader=read('loader/index.html')
+-const ui={'subvaults/crm-ui/app.css':read('crm-ui/app.css'),'subvaults/crm-ui/app.js':read('crm-ui/app.js')}
++const base=process.argv.includes('--fallback')?'crm-ui-fallback/':'subvaults/crm-ui/'
++const ui={[base+'app.css']:read('crm-ui/app.css'),[base+'app.js']:read('crm-ui/app.js')}
+ assert.equal(loader.split('<script>').length,2)
+-assert.ok(ui['subvaults/crm-ui/app.js'].includes("name: 'crm-overview-task'"))
++assert.ok(ui[base+'app.js'].includes("name: 'crm-overview-task'"))
+ mkdirSync('phone')
+ const {chromium}=createRequire(import.meta.url)('playwright')
+@@ -22,4 +23,9 @@
+   for(const root of ['crm','board']) for(const revision of ['r2','r3']){
+     const {path,files}=splitFixture(root)
++    if(process.argv.includes('--edge')){
++      for(const dir of ['archive','work']) for(let i=0;i<32;i++){
++        files[dir+'/'+i+'/t-0042.json']='{}'
++      }
++    }
+     const task=JSON.parse(files[path])
+     task.title='Confirm Monday'
+@@ -36,4 +42,5 @@
+     const file='phone/'+root+'-'+revision+'.html'
+     writeFileSync(file,html,{flag:'wx'})
++    if(process.argv.includes('--edge')) continue // checked by exercise.mjs and edge.mjs
+     const url=pathToFileURL(file).href
+     for(const [width,height] of [[320,568],[390,844],[760,390],[1366,780]]){

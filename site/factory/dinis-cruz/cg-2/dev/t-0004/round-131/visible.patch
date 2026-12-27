@@ -1,0 +1,11 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -878,4 +878,8 @@
+       button.after(warning);
+       button.setAttribute('aria-describedby', warning.id);
++      if (document.activeElement === button && warning.getBoundingClientRect().bottom > innerHeight) {
++        warning.style.scrollMarginBlockEnd = '8px';
++        warning.scrollIntoView({ block: 'nearest', inline: 'nearest' });
++      }
+     });
+     button.dataset.filePath = f.path;
