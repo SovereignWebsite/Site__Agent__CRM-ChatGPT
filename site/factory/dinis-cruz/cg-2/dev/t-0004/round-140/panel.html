@@ -1,0 +1,33 @@
+<style>
+#trial{box-sizing:border-box;background:#fff;color:#132d3b;width:min(32rem,94vw);max-height:92dvh;border:0;border-radius:16px;padding:clamp(16px,4vw,28px);font:1rem/1.45 system-ui,sans-serif}
+#trial::backdrop{background:#0b263adc}
+#trial h2{margin:.5rem 0;font-size:1.4rem;line-height:1.15}
+#trial p{margin:.65rem 0}
+#trial small{color:#125e57;font-weight:700}
+#trial button{display:block;min-height:44px;width:100%;margin:.5rem 0 0;padding:.6rem .8rem;border:1px solid #21685f;border-radius:.6rem;background:#eff9f6;color:#104c46;text-align:left;font:600 1rem/1.25 system-ui}
+#trial button:focus-visible{outline:3px solid #974700;outline-offset:2px}
+#trial button:disabled{opacity:.55}
+#trial .primary{background:#105d56;color:white}
+#trial output{display:block;margin-top:1rem;font-weight:600}
+#trial [hidden]{display:none}
+#trial pre{white-space:pre-wrap;background:#edf3f6;color:#142d38;padding:.65rem;border-radius:.6rem;line-height:1.5;font-size:.94rem}
+</style>
+<dialog id="trial" aria-labelledby="trial-heading">
+<small>Offline practice · BUILD_LABEL</small>
+<h2 id="trial-heading" tabindex="-1" autofocus>Two files, one late warning</h2>
+<section id="choose-test">
+<p>Use a keyboard. For the speech check, turn on your screen reader. Set zoom before starting.</p>
+<p>Choose a case. On file 33 press <b>Enter</b>, then <b>Tab</b> to 34. For two warnings, also press <b>Space</b> on 34.</p>
+<p>Listen for which file failed. Wait two seconds, then press <b>Enter</b> on 34 to see the measurements.</p>
+<button data-mode="edge" class="primary">Align file 34 at the bottom</button>
+<button data-mode="outside">Scroll one pixel farther out</button>
+<button data-mode="pair">Two warnings · use Space on 34</button>
+</section>
+<section id="trial-result" hidden>
+<pre id="readings"></pre>
+<p>Did the spoken warning identify the right file? This page cannot measure speech.</p>
+<button id="restore-trial" class="primary">Restore reads and compare the task</button>
+<output id="comparison"></output>
+</section>
+<button id="reset-trial" hidden>Start over</button>
+</dialog>

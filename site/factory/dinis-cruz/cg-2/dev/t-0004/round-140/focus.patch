@@ -1,0 +1,52 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -903,4 +903,30 @@
+ window.addEventListener('resize', onFileViewportResize);
+ window.visualViewport?.addEventListener('resize', onFileViewportResize);
++// At pinch zoom the same fractional edge can result from native alignment
++// or a later scroll away. Remember a settled edge only during this preview.
++function watchFileEdge() {
++  const view = window.visualViewport;
++  if (!view || view.scale <= 1) return null;
++  let sample;
++  function observe() {
++    const el = document.activeElement;
++    if (!el?.matches('button[data-file-path]:focus-visible')) { sample = null; return; }
++    const { bottom, edge } = fileClearance(el);
++    if (Math.abs(bottom - edge) > 1.5) { sample = null; return; }
++    if (sample && sample.el === el && sample.height === view.height &&
++        sample.position === edge + scrollY && sample.pageTop > view.pageTop) return;
++    sample = { el, height: view.height, position: edge + scrollY, pageTop: view.pageTop };
++  }
++  const events = new AbortController();
++  const options = { signal: events.signal, passive: true };
++  window.addEventListener('scroll', observe, options);
++  view.addEventListener('scroll', observe, options);
++  document.addEventListener('focusin', () => { sample = null; }, options);
++  return {
++    stop: () => events.abort(),
++    moved: (el, rect) => sample && sample.el === el && sample.height === view.height &&
++      sample.position === rect.edge + scrollY && sample.pageTop > view.pageTop && rect.edge > rect.bottom
++  };
++}
+ function filesTable(rows) {
+   const canPreview = hasSg() && sg.ui && typeof sg.ui.preview === 'function';
+@@ -912,8 +938,10 @@
+       button.removeAttribute('aria-describedby');
+       if (RAWTEXT[f.path] != null || !canPreview || /\.(md|markdown|txt)$/i.test(f.path)) return go({ view: 'file', path: f.path });
++      const watch = watchFileEdge();
+       try {
+         const result = await sg.ui.preview(f.path);
+         if (result !== false && result?.ok !== false && result?.success !== false && !result?.error) return;
+       } catch { /* Host errors can contain private paths or file contents. */ }
++      finally { watch?.stop(); }
+       if (current !== request || !button.isConnected) return;
+       warning = h('div', { class: 'msg warn', role: 'alert', id: 'preview-warning-' + (++previewWarningId), style: 'grid-column:1/-1' },
+@@ -933,5 +961,6 @@
+       button.setAttribute('aria-describedby', warning.id);
+       revealFileWarning(button, warning);
+-      if (before && before.room >= 0 && before.edge <= visibleBottom && active === document.activeElement) {
++      if (before && before.room >= 0 && before.edge <= visibleBottom && active === document.activeElement &&
++          !watch?.moved(active, before)) {
+         const { room, bottom, edge } = fileClearance(active);
+         const clipped = (keepWarning ? own.getBoundingClientRect().bottom : edge) - bottom;
