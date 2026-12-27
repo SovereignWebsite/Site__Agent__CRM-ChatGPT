@@ -1,0 +1,44 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -860,12 +860,16 @@
+ }
+ let previewWarningId = 0;
+-function revealFileWarning(button, warning, reflow = false) {
+-  if (!button.isConnected || document.activeElement !== button ||
+-      button.getAttribute('aria-describedby') !== warning.id) return;
++function fileClearance(button) {
+   const viewport = window.visualViewport;
+   const top = viewport?.offsetTop || 0;
+   const bottom = top + (viewport?.height || innerHeight);
+   const navBottom = document.getElementById('nav').getBoundingClientRect().bottom;
+-  const room = button.getBoundingClientRect().top - Math.max(top, navBottom);
++  const rect = button.getBoundingClientRect();
++  return { room: rect.top - Math.max(top, navBottom), bottom, edge: rect.bottom };
++}
++function revealFileWarning(button, warning, reflow = false) {
++  if (!button.isConnected || document.activeElement !== button ||
++      button.getAttribute('aria-describedby') !== warning.id) return;
++  const { room, bottom } = fileClearance(button);
+   // A wider list can wrap onto fewer lines and move the file above the sticky nav.
+   if (reflow && room < 0) {
+@@ -915,7 +919,20 @@
+       warning = h('div', { class: 'msg warn', role: 'alert', id: 'preview-warning-' + (++previewWarningId), style: 'grid-column:1/-1' },
+         'Preview unavailable. Activate this file again to retry.');
++      // A delayed warning can push a different keyboard-focused file out of view.
++      const active = document.activeElement;
++      const before = active !== button && active?.matches('button[data-file-path]:focus-visible')
++        ? fileClearance(active) : null;
++      // Preserve its own warning too, but only if the reader could already see it.
++      const own = before && active.nextElementSibling;
++      const keepWarning = own?.id && own.id === active.getAttribute('aria-describedby') &&
++        own.getBoundingClientRect().bottom <= before.bottom;
+       button.after(warning);
+       button.setAttribute('aria-describedby', warning.id);
+       revealFileWarning(button, warning);
++      if (before && before.room >= 0 && before.edge <= before.bottom && active === document.activeElement) {
++        const { room, bottom, edge } = fileClearance(active);
++        const clipped = (keepWarning ? own.getBoundingClientRect().bottom : edge) - bottom;
++        if (clipped > 0 && room > 0) window.scrollBy(0, Math.min(Math.floor(room), Math.ceil(clipped) + 8));
++      }
+     });
+     button.dataset.filePath = f.path;
