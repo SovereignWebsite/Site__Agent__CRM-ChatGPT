@@ -1,0 +1,55 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -905,5 +905,5 @@
+ // At pinch zoom the same fractional edge can result from native alignment
+ // or a later scroll away. Remember a settled edge only during this preview.
+-function watchFileEdge() {
++function watchFileEdge(button) {
+   const view = window.visualViewport;
+   if (!view || view.scale <= 1) return null;
+@@ -923,6 +923,16 @@
+   view.addEventListener('scroll', observe, options);
+   document.addEventListener('focusin', () => { sample = null; }, options);
++  // Bound local observation even when the host never answers. The preview
++  // itself can still complete after observation ends.
++  const removed = new MutationObserver(() => { if (!button.isConnected) stop(); });
++  removed.observe(document.getElementById('main'), { childList: true, subtree: true });
++  const timer = setTimeout(stop, 30000);
++  function stop() {
++    clearTimeout(timer);
++    removed.disconnect();
++    events.abort();
++  }
+   return {
+-    stop: () => events.abort(),
++    stop,
+     moved: (el, rect) => sample && sample.el === el && sample.height === view.height &&
+       sample.position === rect.edge + scrollY && sample.pageTop > view.pageTop && rect.edge > rect.bottom
+@@ -932,19 +942,23 @@
+   const canPreview = hasSg() && sg.ui && typeof sg.ui.preview === 'function';
+   function fileButton(f) {
+-    let request = 0, warning;
++    let request = 0, warning, pending;
+     const button = link(f.name || f.path, async () => {
+       const current = ++request;
++      pending?.stop();
+       warning?.remove();
+       button.removeAttribute('aria-describedby');
+       if (RAWTEXT[f.path] != null || !canPreview || /\.(md|markdown|txt)$/i.test(f.path)) return go({ view: 'file', path: f.path });
+-      const watch = watchFileEdge();
++      const watch = pending = watchFileEdge(button);
+       try {
+         const result = await sg.ui.preview(f.path);
+         if (result !== false && result?.ok !== false && result?.success !== false && !result?.error) return;
+       } catch { /* Host errors can contain private paths or file contents. */ }
+-      finally { watch?.stop(); }
++      finally {
++        watch?.stop();
++        if (pending === watch) pending = null;
++      }
+       if (current !== request || !button.isConnected) return;
+       warning = h('div', { class: 'msg warn', role: 'alert', id: 'preview-warning-' + (++previewWarningId), style: 'grid-column:1/-1' },
+-        'Preview unavailable. Activate this file again to retry.');
++        `File ${button.closest('tr').sectionRowIndex + 1} of ${rows.length}. Preview failed. Activate again to retry.`);
+       // A delayed warning can push a different keyboard-focused file out of view.
+       const active = document.activeElement;

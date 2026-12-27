@@ -1,0 +1,12 @@
+--- a/preview.mjs
++++ b/preview.mjs
+@@ -73,5 +73,8 @@
+     assert.ok(id)
+     assert.equal(await alert.getAttribute('id'),id)
+-    assert.equal(await alert.innerText(),'Preview unavailable. Activate this file again to retry.')
++    const names=await app.locator('main button[data-file-path]').allTextContents()
++    const position=names.indexOf(path)+1
++    assert.ok(position)
++    assert.equal(await alert.innerText(),`File ${position} of ${names.length}. Preview failed. Activate again to retry.`)
+     assert.ok(await alert.evaluate(el=>{
+       const r=el.getBoundingClientRect()
