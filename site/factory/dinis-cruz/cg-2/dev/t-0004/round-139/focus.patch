@@ -1,0 +1,18 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -925,10 +925,13 @@
+       // Preserve its own warning too, but only if the reader could already see it.
+       const own = before && active.nextElementSibling;
++      // At pinch zoom, end alignment can round the viewport bottom up,
++      // then round the scroll offset by half a CSS pixel. Only relax the initial check.
++      const visibleBottom = before ? Math.ceil(before.bottom) + 0.5 : 0;
+       const keepWarning = own?.id && own.id === active.getAttribute('aria-describedby') &&
+-        own.getBoundingClientRect().bottom <= before.bottom;
++        own.getBoundingClientRect().bottom <= visibleBottom;
+       button.after(warning);
+       button.setAttribute('aria-describedby', warning.id);
+       revealFileWarning(button, warning);
+-      if (before && before.room >= 0 && before.edge <= before.bottom && active === document.activeElement) {
++      if (before && before.room >= 0 && before.edge <= visibleBottom && active === document.activeElement) {
+         const { room, bottom, edge } = fileClearance(active);
+         const clipped = (keepWarning ? own.getBoundingClientRect().bottom : edge) - bottom;
