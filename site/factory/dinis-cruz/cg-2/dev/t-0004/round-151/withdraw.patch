@@ -1,0 +1,42 @@
+--- a/lifetime.mjs
++++ b/lifetime.mjs
+@@ -94,8 +94,17 @@
+     // A later listener in the same dispatch can still leave the view.
+     port.postMessage('provisional')
+     setTimeout(()=>{
+-      port.postMessage(current())
+-      port.close()
++      const pending=current() && outstanding.get(visit.id)
++      port.postMessage(!!pending)
++      if(!pending) return port.close()
++      // Keep this request's channel until settlement, dismissal or expiry.
++      // Withdrawal can still reach the host during its two frame wait.
++      const timer=setTimeout(()=>port.close(),2000)
++      pending.release=cancel=>{
++        clearTimeout(timer)
++        if(cancel) port.postMessage(false)
++        port.close()
++      }
+     },0)
+   })
+   const main=document.querySelector('#main')
+@@ -127,9 +136,10 @@
+     const forget = remember(id,payload.path)
+     const button=document.activeElement
+     const opener=button?.dataset.filePath===payload.path ? button : null
+-    outstanding.set(id,{opener,dismiss(){ forget(); cancel() }})
++    outstanding.set(id,{opener,dismiss(){ this.release?.(true); forget(); cancel() }})
+     hint()
+     forget.settled=()=>{
++      outstanding.get(id)?.release?.(false)
+       outstanding.delete(id)
+       if(visit?.id===id) status.textContent=''
+     }
+@@ -213,6 +223,7 @@
+           }
+           const timer=setTimeout(()=>finish(false),2000)
+           port1.onmessage=e=>{
++            if(e.data===false) return finish(false)
+             if(e.data==='provisional' || accepted) return
+             if(e.data!==true) return finish(false)
+             accepted=true
