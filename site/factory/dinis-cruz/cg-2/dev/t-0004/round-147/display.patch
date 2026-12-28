@@ -1,0 +1,28 @@
+--- a/lifetime.mjs
++++ b/lifetime.mjs
+@@ -123,13 +123,24 @@
+         if(!alive() || !request.current()) return false
+         return new Promise(resolve=>{
+           const {port1,port2}=new MessageChannel()
++          let frameId, accepted=false
+           const finish=valid=>{
++            cancelAnimationFrame(frameId)
+             clearTimeout(timer)
+             port1.close()
+             resolve(valid && alive() && request.current())
+           }
+           const timer=setTimeout(()=>finish(false),2000)
+-          port1.onmessage=e=>{ if(e.data!=='provisional') finish(e.data===true) }
++          port1.onmessage=e=>{
++            if(e.data==='provisional' || accepted) return
++            if(e.data!==true) return finish(false)
++            accepted=true
++            // Allow pending departures to run between rendering opportunities.
++            // The original deadline still applies in a throttled or hidden tab.
++            frameId=requestAnimationFrame(()=>{
++              frameId=requestAnimationFrame(()=>finish(document.hasFocus()))
++            })
++          }
+           source.postMessage({checkVisit:visit,id},'*',[port2])
+         })
+       },
