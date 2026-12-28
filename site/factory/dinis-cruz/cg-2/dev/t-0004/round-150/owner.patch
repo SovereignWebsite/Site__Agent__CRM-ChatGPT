@@ -1,0 +1,11 @@
+--- a/setup.mjs
++++ b/setup.mjs
+@@ -18,7 +18,7 @@
+     .replace('const request=capture(e)','const request=capture(frame,e)')
+     .replace('pvBytes.then(function (buf)', 'pvBytes.then(async function (buf)')
+     .replace('if(turn!==self.turn)',oneWay?'if(!request.current() || turn!==self.turn)':
+-      'if(turn!==self.turn || !await request.confirm())')
++      'if(turn!==self.turn || !await request.confirm() || !request.alive() || !request.current() || turn!==self.turn || !document.hasFocus())')
+     .replace('reads.lastId=e.data.__sgCmdId','reads.lastId=e.data.__sgCmdId;window.trace.push([frames.indexOf(frame),e.data.previewVisit])')
+     .replace('const reads=window.reads','window.trace=[];const reads=window.reads')
+ }
