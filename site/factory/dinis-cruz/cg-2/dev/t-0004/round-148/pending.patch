@@ -1,0 +1,88 @@
+--- a/lifetime.mjs
++++ b/lifetime.mjs
+@@ -1,11 +1,36 @@
+ // Offline trial. The frame owns view identity. The host owns the shared dialog.
+ export function visits(remember){
+   let serial=0, visit=null, retired=null
++  const outstanding=new Map()
++  const status=document.createElement('span')
++  status.setAttribute('role','status')
++  status.id='file-preview-status'
++  status.style.cssText='position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)'
++  document.body.append(status)
++  function hint(){
++    const opener=outstanding.get(visit?.id)?.opener
++    const next=opener===document.activeElement ? 'Loading preview. Press Escape to dismiss.'
++      : outstanding.has(visit?.id) ? 'Loading preview.' : ''
++    if(status.textContent!==next) status.textContent=next
++  }
++  document.addEventListener('focusin',hint)
++  window.addEventListener('keydown',event=>{
++    if(event.key!=='Escape' || event.defaultPrevented || event.repeat || event.isComposing ||
++       event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !document.hasFocus()) return
++    const opener=outstanding.get(visit?.id)?.opener
++    if(!opener?.isConnected || event.target!==opener || document.activeElement!==opener) return
++    event.preventDefault()
++    retire()
++    status.textContent='Preview dismissed.'
++  })
+   function retire(){
+     if(!visit) return
+     const {number,id}=visit
+     retired={number,id,target:document.querySelector('#main h2.record-counts')}
+     visit=null
++    status.textContent=''
++    for(const entry of outstanding.values()) entry.dismiss()
++    outstanding.clear()
+     parent.postMessage({previewLeft:number,id},'*')
+   }
+   window.addEventListener('pagehide',retire)
+@@ -39,7 +64,8 @@
+   })
+   const main=document.querySelector('#main')
+   new MutationObserver(()=>{
+-    if(visit && !visit.filter.isConnected) retire()
++    const opener=outstanding.get(visit?.id)?.opener
++    if(visit && (!visit.filter.isConnected || (opener && !opener.isConnected))) retire()
+   }).observe(main,{childList:true,subtree:true})
+ 
+   // Only move focus on explicit navigation, never on a data refresh.
+@@ -51,7 +77,7 @@
+     target.scrollIntoView({block:'center'})
+   })
+ 
+-  return (id,payload)=>{
++  return (id,payload,cancel)=>{
+     const filter=document.querySelector('#file-filter')
+     if(!filter) return remember(id,payload.path)
+     if(filter!==visit?.filter){
+@@ -61,7 +87,16 @@
+     }
+     visit.id=id
+     payload.previewVisit=visit.number
+-    return remember(id,payload.path)
++    const forget = remember(id,payload.path)
++    const button=document.activeElement
++    const opener=button?.dataset.filePath===payload.path ? button : null
++    outstanding.set(id,{opener,dismiss(){ forget(); cancel() }})
++    hint()
++    forget.settled=()=>{
++      outstanding.delete(id)
++      if(visit?.id===id) status.textContent=''
++    }
++    return forget
+   }
+ }
+ 
+--- a/setup.mjs
++++ b/setup.mjs
+@@ -5,7 +5,8 @@
+ export function setupChild(){
+   return childSource
+     .replace('('+rememberOpener.toString()+')()', '('+visits.toString()+')(('+rememberOpener.toString()+')())')
+-    .replace("forget=remember(id,payload.path)","forget=remember(id,payload)")
++    .replace("forget=remember(id,payload.path)",'forget=remember(id,payload,()=>{window.removeEventListener("message",h);res({superseded:true})})')
++    .replace('window.removeEventListener("message",h);if(!e.data.ok', 'window.removeEventListener("message",h);forget.settled?.();if(!e.data.ok')
+ }
+ export function setupHost(mode,oneWay=false){
+   const source=hostSource(mode)
