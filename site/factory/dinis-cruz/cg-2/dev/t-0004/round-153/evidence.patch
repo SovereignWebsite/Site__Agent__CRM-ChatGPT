@@ -1,0 +1,48 @@
+--- a/evidence.mjs
++++ b/evidence.mjs
+@@ -2,14 +2,26 @@
+ export function addEvidence(row, refs, {CRM, unsecret, h, link}) {
+   if (refs == null || (Array.isArray(refs) && !refs.length)) return
+   const values = Array.isArray(refs) ? refs : [null]
+-  function label(value) {
++  // Group only rendered web labels within this task. Never compare hidden parts.
++  const first = new Map()
++  let repeated = false
++  function label(value, index) {
+     if (typeof value !== 'string' || value !== value.trim() || unsecret(value) !== value)
+       return 'Unsupported or hidden reference'
+     const ref = CRM.parseRecordRef(value)
+     if (!ref) return 'Unsupported or hidden reference'
+     if (ref.kind !== 'https') return value
+     const url = new URL(ref.url)
+-    return url.origin + url.pathname + (/[?#]/.test(value) ? ' (query or fragment hidden)' : '')
++    const address = url.origin + url.pathname
++    if (!/[?#]/.test(value)) return address
++    const visible = address + ' (query or fragment hidden)'
++    if (!first.has(visible)) {
++      first.set(visible, index + 1)
++      return visible
++    }
++    repeated = true
++    return [visible, h('span', {class:'reference-hint'},
++      ' Same visible address as reference ' + first.get(visible) + '. Hidden parts may differ.')]
+   }
+   const title = row.querySelector('summary')
+   const back = () => {
+@@ -17,7 +29,8 @@
+     title.scrollIntoView({block:'center'})
+   }
+   const list = h('ol', {tabindex:'0', 'aria-label':'Evidence'},
+-    values.map(value => h('li', {}, h('bdi', {dir:'ltr'}, label(value)))))
++    values.map((value, index) => h('li', {}, h('bdi', {dir:'ltr'}, label(value, index)))))
++  if (repeated) list.setAttribute('aria-description', 'Some visible addresses repeat. Hidden parts may differ.')
+   const block = h('div', {class:'task-evidence'},
+     h('h3', {}, 'Evidence'), list, link('Back to task', back))
+   block.addEventListener('keydown', event => {
+@@ -35,5 +48,6 @@
+ .task-evidence h3{font-size:1rem;margin:12px 0 6px}
+ .task-evidence ol{padding-inline-start:1.6rem;margin:0;scroll-margin-top:calc(var(--nav-h,0px) + 10px)}
+ .task-evidence li{padding-block:4px;overflow-wrap:anywhere}
++.task-evidence .reference-hint{display:block;font-weight:600}
+ .task-evidence .link{min-height:44px}
+ `

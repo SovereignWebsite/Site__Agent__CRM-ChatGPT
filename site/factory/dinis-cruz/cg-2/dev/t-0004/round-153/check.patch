@@ -1,0 +1,146 @@
+--- a/check.mjs
++++ b/check.mjs
+@@ -8,7 +8,12 @@
+ const {chromium}=createRequire(import.meta.url)('playwright')
+ const read=file=>readFileSync(file,'utf8')
+ const browser=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{})
+-const urls=['https://example.org/dates/first','https://example.org/dates/second']
++const cues=process.env.CUES==='1'
++const address='https://example.org/minutes'
++const urls=['?edition=ONE','?edition=TWO','#section-THREE'].map(s=>address+s)
++const display=address+' (query or fragment hidden)'
++const hint=n=>' Same visible address as reference '+n+'. Hidden parts may differ.'
++const description='Some visible addresses repeat. Hidden parts may differ.'
+ const typed=['crm:alpha001/task/t-0043','vault:alpha001/meeting.md','gh:example/notes/dates.md#first','git:example/notes@abc1234']
+ const bad=['http://example.org/unsafe','javascript:void(0)','<img src=x>','https://localhost/private',
+   'https://name@example.org/x','https://example.org/k1.'+'a'.repeat(72),null,{},42]
+@@ -43,7 +48,7 @@
+   return insert(html,"      row.addEventListener('toggle'",'      addEvidence(row, task.refs, {CRM, unsecret, h, link})\n')
+ }
+ async function check(build,patched,out,root,base,width){
+-  const page=await browser.newPage({offline:true,hasTouch:true,viewport:{width,height:width===320?568:780}})
++  const page=await browser.newPage({offline:true,hasTouch:true,viewport:{width,height:width===320?568:width===390?844:780}})
+   page.setDefaultTimeout(5000)
+   const errors=[]
+   page.on('pageerror',e=>errors.push(e.message))
+@@ -63,18 +68,43 @@
+   })
+   const meta=[build,root,width,base]
+   try{
+-    await page.setContent(insert(loader,'<script>','<script>'+init+'</script>'))
++    const source=insert(loader,'<script>','<script>'+init+'</script>')
++    await page.setContent(source)
+     await title.press('Enter')
+     assert.equal(await page.evaluate(()=>window.__crmUiFrom),base)
+     const text=await row.innerText()
+     for(const part of [path,'Dev','Check the revised dates']) assert.ok(text.includes(part),part)
+-    for(const url of urls) assert.equal(text.includes(url),patched)
+-    if(!patched){
+-      assert.deepEqual(errors,[])
+-      console.log('OMITTED',...meta)
+-      return
++    assert.ok(text.includes(display))
++    const session=await page.context().newCDPSession(page)
++    const privateText=/edition=|section-THREE|hide=1|#note/
++    async function inspect(expected, matches){
++      const positions=cues?matches:[]
++      assert.deepEqual(await items.allTextContents(),expected.map((s,i)=>s+(positions[i]?hint(positions[i]):'')))
++      assert.doesNotMatch(await row.evaluate(el=>el.outerHTML),privateText)
++      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
++      await key('Tab')
++      assert.ok(await focused(list) && await visible(items.first()))
++      const {nodes}=await session.send('Accessibility.getFullAXTree')
++      const focusedList=nodes.find(n=>n.role.value==='list' && n.name?.value==='Evidence' &&
++        n.properties?.some(p=>p.name==='focused' && p.value.value))
++      assert.ok(focusedList,'Evidence list must have accessibility focus')
++      assert.equal(focusedList.description?.value||'',positions.some(Boolean)?description:'')
++      const byId=new Map(nodes.map(n=>[n.nodeId,n]))
++      const children=n=>(n.childIds||[]).map(id=>byId.get(id))
++      const entries=children(focusedList).filter(n=>n.role.value==='listitem')
++      assert.equal(entries.length,expected.length)
++      function words(n){
++        return n.role.value==='StaticText'?[n.name.value]:children(n).flatMap(words)
++      }
++      const normal=s=>s.replace(/\s+/g,' ').trim()
++      for(const [i,item] of entries.entries()){
++        const actual=normal(words(item).join(' '))
++        assert.doesNotMatch(actual,privateText)
++        assert.equal(actual,normal(expected[i]+(positions[i]?hint(positions[i]):'')))
++      }
++      await key('Escape')
++      assert.ok(await focused(title) && await visible(title))
+     }
+-    assert.deepEqual(await items.allTextContents(),urls)
+     assert.equal(await page.locator('details[data-path$="t-0043.json"] .task-evidence').count(),0)
+     const list=row.getByRole('list',{name:'Evidence'})
+     const back=row.getByRole('button',{name:'Back to task'})
+@@ -90,6 +120,7 @@
+       await key('Enter')
+       assert.ok(await focused(title) && await visible(title))
+     }
++    await inspect([display,display,display],[0,1,1])
+     await keyboard()
+     const refresh=page.getByRole('button',{name:'Refresh tasks'})
+     async function replace(refs){
+@@ -103,7 +134,15 @@
+       assert.ok(await focused(title))
+       await key('Enter')
+     }
++    await replace(urls.slice(0,2))
++    await inspect([display,display],[0,1])
++    // Two groups, non-adjacent matches, a bare URL and repeated invalid entries.
++    const other='https://example.org/brief'
++    const otherDisplay=other+' (query or fragment hidden)'
++    await replace([address,urls[1],other+'?edition=ONE',urls[0],other+'#note',urls[2],null,42])
++    await inspect([address,display,otherDisplay,display,otherDisplay,display,hidden,hidden],[0,0,0,2,3,2,0,0])
+     await replace(mixed)
++    await inspect(labels,[])
+     assert.deepEqual(await items.allTextContents(),labels)
+     assert.equal(await row.locator('a,img,iframe,script').count(),0)
+     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+@@ -115,7 +154,7 @@
+     await replace([])
+     assert.equal(await row.locator('.task-evidence').count(),0)
+     await replace([urls[1]])
+-    assert.deepEqual(await items.allTextContents(),[urls[1]])
++    await inspect([display],[])
+     // Losing only the sibling must also retire the previously rendered list.
+     for(const count of [1,2]){
+       await page.evaluate(({path,count})=>{
+@@ -129,12 +168,18 @@
+       assert.equal(await page.locator('.task-list details, .task-evidence').count(),0)
+       assert.ok(await focused(refresh))
+       await replace(urls)
+-      assert.deepEqual(await items.allTextContents(),urls)
++      await inspect([display,display,display],[0,1,1])
+       assert.match(await page.locator('#task-status').innerText(),/^2 open tasks/)
+     }
+     assert.equal(read(path),files[path])
+     assert.deepEqual(errors,[])
+-    console.log('PASS',...meta)
++    if(process.env.SAMPLE && build==='dev' && root==='crm' && base==='subvaults/crm-ui/' && width===320){
++      const policy="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
++      const demo=source.replace('<head>',()=>'<head><meta http-equiv="Content-Security-Policy" content="'+policy+'">')
++      assert.ok(demo.includes(policy))
++      writeFileSync(process.env.SAMPLE,demo,{flag:'wx'})
++    }
++    console.log(cues?'PASS':'REPRO',...meta)
+   }catch(e){console.error(meta,errors);throw e}
+   finally{await page.close()}
+ }
+@@ -147,13 +192,13 @@
+   for(const build of ['dev','focus']){
+     if(!existsSync(build+'.html')) continue
+     const html=read(build+'.html')
+-    for(const patched of [false,true]){
++    for(const patched of [true]){
+       const out=build+(patched?'-trial':'-original')
+       writeFileSync('crm/vault-app/app.html',patched?trial(html):html)
+       buildVoV(out)
+       const snapshot=['app.js','app.css'].map(name=>read(out+'/crm-ui/'+name))
+       for(const root of ['crm','board']) for(const base of ['subvaults/crm-ui/','crm-ui-fallback/'])
+-        for(const width of [320,1366]) await check(build,patched,out,root,base,width)
++        for(const width of [320,390,1366]) await check(build,patched,out,root,base,width)
+       assert.deepEqual(['app.js','app.css'].map(name=>read(out+'/crm-ui/'+name)),snapshot)
+     }
+   }

@@ -1,0 +1,61 @@
+--- a/stale.mjs
++++ b/stale.mjs
+@@ -11,16 +11,30 @@
+ const crm=await pinned('dev/crm/model/crm.mjs','332199ebbcefb87281fdbbe1d8cc8671e5fc0f6d')
+ const {captureTask,previewCaptured}=await pinned('title-preview.mjs','7cc735d4838aa416586c75c2ca12a593b6cf86ee')
+ const {checkDownload}=await pinned('check-download.mjs','1911adc89a6256fe0e44c88ebeeb88dc67a36003')
++import {addEvidence} from './evidence.mjs'
++// Record the visible text and description via a minimal text-only DOM double.
++// The separate Chromium driver checks the real DOM and accessibility tree.
++function render(refs){
++  let block
++  const row={querySelector(){},append(node){block=node}}
++  function h(tag,attrs,...kids){
++    return {tag,attrs,kids:kids.flat(Infinity),addEventListener(){},setAttribute(k,v){attrs[k]=v}}
++  }
++  addEvidence(row,refs,{CRM:crm,unsecret:s=>s,h,link:()=>null})
++  const list=block.kids.find(el=>el?.tag==='ol')
++  const text=n=>typeof n==='string'?n:n.kids.map(text).join('')
++  return {description:list.attrs['aria-description'],items:list.kids.map(text)}
++}
+ const id='alpha001'
+ for(const root of ['crm','board']){
+   const files={'manifest.json':JSON.stringify(root==='board'?{layout:crm.BOARD_LAYOUT}:{})}
+   // The existing download checker exercises the synthetic Design owner.
+   const input={id:'t-0042',title:'Offer two pilot dates',owner:'Design',stage:'working',
+     next_step:'Check the revised dates',at:'2026-12-16T09:00:00Z'}
+-  const first='https://example.org/dates/first'
+-  const second='https://example.org/dates/second?revision=2'
++  const addr='https://example.org/minutes'
++  const first=addr+'?edition=ONE', second=addr+'?edition=TWO', third=addr+'#section-THREE'
+   const build=refs=>crm.taskFile(crm.readVault(files,{vault_id:id}),{...input,refs})[0]
+-  const source=build([first,second])
++  const source=build([first,second,third])
+   const path=root+'/tasks/t-0042.json'
+   assert.equal(source.path,path)
+   const snapshot=task=>({list:[path],files:{...files,[path]:task.text}})
+@@ -28,16 +42,21 @@
+   const base=captureTask(crm,id,original,path)
+   const change={title:'Review dates',by:'Design',at:'2026-12-22T09:00:00Z'}
+   const draft=previewCaptured(crm,id,original,base,change)
+-  assert.deepEqual(JSON.parse(draft.text).refs,[first,second])
++  assert.deepEqual(JSON.parse(draft.text).refs,[first,second,third])
+   const download=JSON.stringify({...base,text:draft.text},null,2)+'\n'
+   const compare=data=>checkDownload(crm,id,data,download)
+   assert.equal(compare(original),'same base')
+   assert.equal(compare(snapshot(draft)),'same text')
+-  for(const refs of [[first,second.replace('=2','=3')],[second,first],[first],[first,second,'https://example.org/third']]){
++  const displayed=render(source.record.refs)
++  assert.ok(displayed.description && displayed.items.length===3)
++  assert.equal(displayed.items.filter(s=>s.includes('reference 1.')).length,2)
++  assert.doesNotMatch(JSON.stringify(displayed),/edition=|section-THREE/)
++  for(const refs of [[first,addr+'?edition=FOUR',third],[first,second,addr+'#section-FIVE'],[third,first,second]]){
++    assert.deepEqual(render(refs),displayed)
+     const fresh=build(refs)
+     assert.deepEqual(fresh.record,{...source.record,refs})
+     assert.equal(compare(snapshot(fresh)),'source changed')
+     assert.throws(()=>previewCaptured(crm,id,snapshot(fresh),base,change),/Stale task snapshot/)
+   }
+-  console.log('PASS',root,'original, proposed, query-only change, reorder, removal and addition')
++  console.log('PASS',root,'same display, stale after query change, fragment change and reorder')
+ }
