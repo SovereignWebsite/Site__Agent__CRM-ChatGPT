@@ -1,0 +1,112 @@
+--- a/lifetime.mjs
++++ b/lifetime.mjs
+@@ -1,21 +1,41 @@
+ // Offline trial. The frame owns view identity. The host owns the shared dialog.
+ export function visits(remember){
+-  let serial=0, visit=null
++  let serial=0, visit=null, retired=null
+   function retire(){
+     if(!visit) return
+     const {number,id}=visit
++    retired={number,id,target:document.querySelector('#main h2.record-counts')}
+     visit=null
+     parent.postMessage({previewLeft:number,id},'*')
+   }
+   window.addEventListener('pagehide',retire)
++  window.addEventListener('message',event=>{
++    if(event.source!==parent || !retired || event.data?.previewRetired!==retired.number ||
++       event.data.id!==retired.id) return
++    const {target}=retired
++    retired=null
++    if(!visit && target?.isConnected && document.hasFocus() && document.activeElement===document.body){
++      target.focus({preventScroll:true})
++      target.scrollIntoView({block:'center'})
++    }
++  })
+   // The read can resolve before the parent receives the retirement event.
+   window.addEventListener('message',event=>{
+     const port=event.ports[0]
+     if(event.source!==parent || !port || !event.data?.checkVisit) return
+-    const current=visit && visit.filter.isConnected && document.hasFocus() &&
++    const current=()=>!!visit && visit.filter.isConnected && document.hasFocus() &&
+       visit.number===event.data.checkVisit && visit.id===event.data.id
+-    port.postMessage(!!current)
+-    port.close()
++    if(!current()){
++      port.postMessage(false)
++      port.close()
++      return
++    }
++    // A later listener in the same dispatch can still leave the view.
++    port.postMessage('provisional')
++    setTimeout(()=>{
++      port.postMessage(current())
++      port.close()
++    },0)
+   })
+   const main=document.querySelector('#main')
+   new MutationObserver(()=>{
+@@ -36,6 +56,7 @@
+     if(!filter) return remember(id,payload.path)
+     if(filter!==visit?.filter){
+       retire()
++      retired=null
+       visit={filter,number:++serial}
+     }
+     visit.id=id
+@@ -54,26 +75,42 @@
+     close()
+     dialog.restore?.()
+   }
+-  function retire(request){
++  function retire(request,fromView=false){
+     if(!request || request!==owner) return
++    const dialog=host._hostPreview
++    const held=fromView && dialog?.el.contains(document.activeElement) && document.hasFocus()
+     owner=null
+     host.turn++
+     host._closeHostPreview()
++    if(held && request.alive() && document.hasFocus() &&
++       (document.activeElement===document.body || document.activeElement===request.frame)){
++      request.frame.focus()
++      request.source.postMessage({previewRetired:request.visit,id:request.id},'*')
++    }
+   }
+-  const epochs=new Map()
+-  for(const frame of frames){
++  const epochs=new WeakMap()
++  function track(frame){
++    if(epochs.has(frame)) return
+     epochs.set(frame,0)
+     frame.addEventListener('load',()=>{
+       epochs.set(frame,epochs.get(frame)+1)
+       if(owner?.frame===frame) retire(owner)
+     })
+   }
++  for(const frame of frames) track(frame)
++  // The test parent explicitly registers new app frames. Ignore other iframes.
++  window.registerPreviewFrame=frame=>{
++    if(!frame.isConnected || frame.ownerDocument!==document || frame.tagName!=='IFRAME') return
++    if(!frames.includes(frame)) frames.push(frame)
++    track(frame)
++  }
+   new MutationObserver(()=>{
++    for(let i=frames.length-1;i>=0;i--) if(!frames[i].isConnected) frames.splice(i,1)
+     if(owner && !owner.frame.isConnected) retire(owner)
+   }).observe(document.body,{childList:true,subtree:true})
+   window.addEventListener('message',event=>{
+     if(owner && event.source===owner.source && event.data?.previewLeft===owner.visit &&
+-       event.data.id===owner.id) retire(owner)
++       event.data.id===owner.id) retire(owner,true)
+   })
+   return (frame,event)=>{
+     const source=event.source, id=event.data.__sgCmdId, visit=event.data.previewVisit
+@@ -92,7 +129,7 @@
+             resolve(valid && alive() && request.current())
+           }
+           const timer=setTimeout(()=>finish(false),2000)
+-          port1.onmessage=e=>finish(e.data===true)
++          port1.onmessage=e=>{ if(e.data!=='provisional') finish(e.data===true) }
+           source.postMessage({checkVisit:visit,id},'*',[port2])
+         })
+       },
