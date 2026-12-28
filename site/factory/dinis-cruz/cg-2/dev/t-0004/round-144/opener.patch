@@ -1,0 +1,54 @@
+--- a/focus.mjs
++++ b/focus.mjs
+@@ -3,17 +3,11 @@
+   let current
+   window.addEventListener('pagehide',()=>{ current=null })
+-  // If the reader tabs away while the read is pending, remember that
+-  // destination before modal focus causes the frame to lose its active row.
+-  document.addEventListener('focusin',event=>{
+-    if(current && event.target!==document.body) current.destination=event.target
+-  })
+   window.addEventListener('message',event=>{
+     if(event.source!==parent || !current || event.data?.previewDismissed!==current.id) return
+-    const {element,path,filter,destination}=current
++    const {element,path,filter}=current
+     current=null
+     const active=document.activeElement
+     if(active!==document.body && active!==element && active!==filter) return
+-    if(destination!==element && destination.isConnected) destination.focus()
+-    else if(element.isConnected && element.dataset.filePath===path) element.focus()
++    if(element.isConnected && element.dataset.filePath===path) element.focus()
+     else if(filter?.isConnected) filter.focus()
+   })
+@@ -21,5 +15,5 @@
+     const element=document.activeElement
+     current=element?.dataset.filePath===path
+-      ? {id,path,element,destination:element,filter:document.getElementById('file-filter')} : null
++      ? {id,path,element,filter:document.getElementById('file-filter')} : null
+     return ()=>{ if(current?.id===id) current=null }
+   }
+--- a/test.mjs
++++ b/test.mjs
+@@ -184,5 +184,5 @@
+             assert.ok(await frame.evaluate(()=>document.hasFocus()))
+           }else if(['moved','filter','refilter'].includes(test)){
+-            assert.equal(await active(),test==='moved'?path(10):'file-filter')
++            assert.equal(await active(),path(1))
+             assert.ok(await frame.evaluate(()=>document.hasFocus()))
+           }else await focus(retry?0:1)
+@@ -197,5 +197,5 @@
+     }
+     assert.deepEqual(errors,[])
+-    console.log(modal?'PASS':'REPRO',copy,width,mode,test)
++    console.log('OPENER',copy,width,mode,test)
+   }catch(err){
+     console.error(copy,width,mode,test,errors)
+@@ -208,6 +208,6 @@
+     assert.ok(Object.hasOwn(inputs,copy))
+     for(const size of [[390,844],[320,568],[1366,780]]){
+-      for(const mode of ['source','ordered']) await run(copy,...size,mode,'escape')
+-      for(const test of ['escape','tab','click','retry','removed','rebuilt','moved','filter','refilter','pending-navigation','replace-frame','open-navigation'])
++
++      for(const test of ['moved','filter'])
+         await run(copy,...size,'modal',test)
+     }
