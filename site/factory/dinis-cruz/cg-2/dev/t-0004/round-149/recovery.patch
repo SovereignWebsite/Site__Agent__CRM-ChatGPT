@@ -1,0 +1,54 @@
+--- a/lifetime.mjs
++++ b/lifetime.mjs
+@@ -55,7 +55,11 @@
+       waiting=null
+       clearTimeout(timer)
+       port1.close()
+-      if(go && !visit && filter.isConnected && button.isConnected) button.click()
++      if(go && !visit && filter.isConnected && button.isConnected){
++        button.click()
++        if(retired?.id===id && !document.hasFocus())
++          retired.target=document.querySelector('#main h2.record-counts')
++      }
+     }
+     waiting=finish
+     const timer=setTimeout(()=>finish(true),180)
+@@ -65,8 +69,10 @@
+     retire(port2)
+   },true)
+   window.addEventListener('message',event=>{
+-    if(event.source!==parent || !retired || event.data?.previewRetired!==retired.number ||
+-       event.data.id!==retired.id) return
++    if(event.source!==parent || !retired) return
++    const closed=event.data?.previewRetired===retired.number && event.data.id===retired.id
++    const dismissed=event.data?.previewDismissed===retired.id
++    if(!closed && !dismissed) return
+     const {target}=retired
+     retired=null
+     if(!visit && target?.isConnected && document.hasFocus() && document.activeElement===document.body){
+@@ -137,9 +143,10 @@
+   host._closeHostPreview=()=>{
+     const dialog=host._hostPreview
+     if(!dialog) return
++    const held=dialog.el.contains(document.activeElement) && document.hasFocus()
+     dialog.el.close()
+     close()
+-    dialog.restore?.()
++    dialog.restore?.(held)
+   }
+   function retire(request,fromView=false){
+     if(!request || request!==owner) return
+@@ -220,9 +227,10 @@
+       },
+       show(turn){
+         const dialog=host._hostPreview
+-        dialog.restore=()=>{
+-          if(owner===request && alive() && turn===host.turn)
+-            source.postMessage({previewDismissed:id},'*')
++        dialog.restore=held=>{
++          if(owner!==request || !alive() || turn!==host.turn) return
++          if(held && document.hasFocus() && document.activeElement===document.body) frame.focus()
++          source.postMessage({previewDismissed:id},'*')
+         }
+         dialog.el.showModal()
+         dialog.el.querySelector('button').focus()

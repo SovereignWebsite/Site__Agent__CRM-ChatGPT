@@ -1,0 +1,80 @@
+--- a/lifetime.mjs
++++ b/lifetime.mjs
+@@ -23,7 +23,7 @@
+     retire()
+     status.textContent='Preview dismissed.'
+   })
+-  function retire(){
++  function retire(port){
+     if(!visit) return
+     const {number,id}=visit
+     retired={number,id,target:document.querySelector('#main h2.record-counts')}
+@@ -31,9 +31,39 @@
+     status.textContent=''
+     for(const entry of outstanding.values()) entry.dismiss()
+     outstanding.clear()
+-    parent.postMessage({previewLeft:number,id},'*')
++    parent.postMessage({previewLeft:number,id},'*',port?[port]:[])
+   }
+-  window.addEventListener('pagehide',retire)
++  // Trial only. Defer the explicit Files to Overview transition while a read
++  // can still display. Leave other routes and already open dialogs alone.
++  let waiting=null
++  function abandon(){ waiting?.(false) }
++  window.addEventListener('pagehide',()=>{ abandon(); retire() })
++  document.addEventListener('input',abandon,true)
++  document.addEventListener('keydown',abandon,true)
++  document.addEventListener('pointerdown',abandon,true)
++  document.addEventListener('click',event=>{
++    abandon()
++    if(event.defaultPrevented || !visit || !outstanding.has(visit.id)) return
++    const button=event.composedPath().find(n=>n.matches?.('#nav button[data-view=overview]'))
++    if(!button) return
++    event.preventDefault()
++    event.stopImmediatePropagation()
++    const {number,id,filter}=visit
++    const {port1,port2}=new MessageChannel()
++    function finish(go){
++      if(waiting!==finish) return
++      waiting=null
++      clearTimeout(timer)
++      port1.close()
++      if(go && !visit && filter.isConnected && button.isConnected) button.click()
++    }
++    waiting=finish
++    const timer=setTimeout(()=>finish(true),180)
++    port1.onmessage=({data})=>{
++      if(data?.closed===number && data.id===id) finish(true)
++    }
++    retire(port2)
++  },true)
+   window.addEventListener('message',event=>{
+     if(event.source!==parent || !retired || event.data?.previewRetired!==retired.number ||
+        event.data.id!==retired.id) return
+@@ -78,6 +108,7 @@
+   })
+ 
+   return (id,payload,cancel)=>{
++    abandon()
+     const filter=document.querySelector('#file-filter')
+     if(!filter) return remember(id,payload.path)
+     if(filter!==visit?.filter){
+@@ -144,8 +175,16 @@
+     if(owner && !owner.frame.isConnected) retire(owner)
+   }).observe(document.body,{childList:true,subtree:true})
+   window.addEventListener('message',event=>{
+-    if(owner && event.source===owner.source && event.data?.previewLeft===owner.visit &&
+-       event.data.id===owner.id) retire(owner,true)
++    if(!owner || event.source!==owner.source || event.data?.previewLeft!==owner.visit ||
++       event.data.id!==owner.id) return
++    const {visit,id}=owner
++    retire(owner,true)
++    // Reply only after invalidating the request and closing its dialog.
++    const port=event.ports[0]
++    if(port){
++      port.postMessage({closed:visit,id})
++      port.close()
++    }
+   })
+   return (frame,event)=>{
+     const source=event.source, id=event.data.__sgCmdId, visit=event.data.previewVisit
