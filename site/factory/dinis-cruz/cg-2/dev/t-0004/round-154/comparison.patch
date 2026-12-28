@@ -1,0 +1,42 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -648,13 +648,27 @@
+     }
+   }
+   // Evidence and formatting can change without a new title or timestamp.
+-  function showComparison(row, summary, changed) {
++  function referencesChanged(before, after) {
++    // Only refine the existing text comparison. Never use rendered labels as a baseline.
++    const read = text => {
++      const record = JSON.parse(text);
++      if (!Object.hasOwn(record, 'refs')) return [];
++      const refs = record.refs;
++      return Array.isArray(refs) && refs.every(ref => typeof ref === 'string') ? refs : null;
++    };
++    const a = read(before), b = read(after);
++    return a !== null && b !== null && (a.length !== b.length || a.some((ref, i) => ref !== b[i]));
++  }
++  function showComparison(row, summary, before, after) {
++    const changed = before !== after;
++    const evidence = changed && referencesChanged(before, after);
+     // A text match in this copy says nothing about a remote save.
+     const note = h('p', { class: changed ? 'msg warn' : 'msg' },
++      evidence ? 'Evidence references changed in this copy. Check the source before using an earlier draft.' :
+       changed ? 'The task file changed in this copy. Check the source before using an earlier draft.' :
+-        'Refresh checked this copy only. To verify a save, reopen the vault and compare the source file with your draft.');
++        'This compares the last two reads in this copy. To verify a save, reopen the vault and compare the source file with your draft.');
+     summary.append(h('span', { class: changed ? 'badge warn' : 'badge' },
+-      changed ? 'File changed' : 'Same text in this copy'));
++      evidence ? 'References changed' : changed ? 'File changed' : 'Same as last read'));
+     // Chromium omits descriptions inside a collapsed details element.
+     row.after(h('span', { id: 'task-comparison', hidden: true }, note.textContent));
+     summary.setAttribute('aria-describedby', 'task-status task-comparison');
+@@ -699,7 +713,7 @@
+       if (row) {
+         const summary = row.querySelector('summary');
+         if (typeof before === 'string' && typeof RAWTEXT[selected] === 'string') {
+-          showComparison(row, summary, before !== RAWTEXT[selected]);
++          showComparison(row, summary, before, RAWTEXT[selected]);
+         }
+         restoreFocus(summary);
+       } else {
