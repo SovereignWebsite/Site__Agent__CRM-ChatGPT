@@ -1,0 +1,48 @@
+--- a/reader.mjs
++++ b/reader.mjs
+@@ -30,7 +30,18 @@
+     }
+   }
+ 
+-  window.addEventListener('scroll', remember, {passive:true})
++  window.addEventListener('scroll', () => {
++    if (width !== innerWidth) return
++    // After a toolbar expansion the reader may move while the previous
++    // ending is still on screen. Only a turn may restore it from now on.
++    const ending = anchor?.turnEnd || anchor?.previousEnd
++    remember()
++    if (anchor && ending?.parentElement === document.activeElement) {
++      const box = ending.getBoundingClientRect()
++      if (box.top < menu() && box.bottom > menu() && box.bottom <= innerHeight)
++        anchor.turnEnd = ending
++    }
++  }, {passive:true})
+   document.addEventListener('focusout', () => {
+     cancelAnimationFrame(frame)
+     anchor = null
+@@ -55,6 +66,8 @@
+         const box = saved.item.getBoundingClientRect()
+         const end = saved.end && box.height > innerHeight - top - gap
+         if (widthChanged) {
++          delete saved.turnEnd
++          delete saved.previousEnd
+           // A complete reference still wins. For an oversized one, keep
+           // the ending only if it was visible before the turn.
+           const delta = end ? box.bottom - (innerHeight - gap) : box.top - top
+@@ -64,6 +77,16 @@
+         // A real scroll replaces the anchor, even if the same neighbour
+         // remains visible. Do not undo a scroll queued before this frame.
+         if (saved !== anchor || scrollY !== saved.y) return
++        if (saved.turnEnd?.parentElement === target) {
++          // Re-evaluate the visible items without scrolling. A complete
++          // neighbour wins. Otherwise keep the end of the same partial item.
++          remember()
++          if (anchor) {
++            anchor.turnEnd = saved.turnEnd
++            if (anchor.item === saved.turnEnd) anchor.end = true
++          }
++          return
++        }
+         const ending = saved.end ? saved.item : saved.previousEnd
+         const prior = ending?.parentElement === target && ending.getBoundingClientRect()
+         if (prior && prior.top < menu() && prior.height > innerHeight - top - gap &&
