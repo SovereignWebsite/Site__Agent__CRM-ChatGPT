@@ -1,0 +1,57 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -648,27 +648,36 @@
+     }
+   }
+   // Evidence and formatting can change without a new title or timestamp.
+-  function referencesChanged(before, after) {
+-    // Only refine the existing text comparison. Never use rendered labels as a baseline.
+-    const read = text => {
+-      const record = JSON.parse(text);
+-      if (!Object.hasOwn(record, 'refs')) return [];
+-      const refs = record.refs;
+-      return Array.isArray(refs) && refs.every(ref => typeof ref === 'string') ? refs : null;
+-    };
+-    const a = read(before), b = read(after);
+-    return a !== null && b !== null && (a.length !== b.length || a.some((ref, i) => ref !== b[i]));
++  function describeTaskChange(before, after) {
++    if (before === after) return ['Same as last read',
++      'This compares the last two reads in this copy. To verify a save, reopen the vault and compare the source file with your draft.'];
++    // Both texts already passed taskReadIssues for this path. Compare field
++    // values locally and put only field names in the collapsed notice.
++    const a = JSON.parse(before), b = JSON.parse(after);
++    const fields = [];
++    if (a.owner !== b.owner) fields.push('owner');
++    if (a.owner_id !== b.owner_id) fields.push('owner ID');
++    if (a.next_step !== b.next_step) fields.push('next step');
++    const refs = t => !Object.hasOwn(t, 'refs') ? [] :
++      Array.isArray(t.refs) && t.refs.every(r => typeof r === 'string') ? t.refs : null;
++    const x = refs(a), y = refs(b);
++    const evidence = x && y && (x.length !== y.length || x.some((r, i) => r !== y[i]));
++    const action = ' Check the source before using an earlier draft.';
++    if (!fields.length) return evidence ?
++      ['References changed', 'Evidence references changed in this copy.' + action] :
++      ['File changed', 'The task file changed in this copy.' + action];
++    const label = evidence ? 'Task and references changed' :
++      fields.length > 1 ? 'Task details changed' : fields[0][0].toUpperCase() + fields[0].slice(1) + ' changed';
++    if (evidence) fields.push('evidence references');
++    const last = fields.pop();
++    const names = fields.length ? fields.join(', ') + ' and ' + last : last;
++    return [label, 'Changes in this copy include ' + names + '.' + action];
+   }
+   function showComparison(row, summary, before, after) {
+     const changed = before !== after;
+-    const evidence = changed && referencesChanged(before, after);
+-    // A text match in this copy says nothing about a remote save.
+-    const note = h('p', { class: changed ? 'msg warn' : 'msg' },
+-      evidence ? 'Evidence references changed in this copy. Check the source before using an earlier draft.' :
+-      changed ? 'The task file changed in this copy. Check the source before using an earlier draft.' :
+-        'This compares the last two reads in this copy. To verify a save, reopen the vault and compare the source file with your draft.');
+-    summary.append(h('span', { class: changed ? 'badge warn' : 'badge' },
+-      evidence ? 'References changed' : changed ? 'File changed' : 'Same as last read'));
++    const [label, message] = describeTaskChange(before, after);
++    const note = h('p', { class: changed ? 'msg warn' : 'msg' }, message);
++    summary.append(h('span', { class: changed ? 'badge warn' : 'badge' }, label));
+     // Chromium omits descriptions inside a collapsed details element.
+     row.after(h('span', { id: 'task-comparison', hidden: true }, note.textContent));
+     summary.setAttribute('aria-describedby', 'task-status task-comparison');

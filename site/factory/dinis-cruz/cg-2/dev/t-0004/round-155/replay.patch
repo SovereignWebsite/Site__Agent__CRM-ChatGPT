@@ -1,0 +1,114 @@
+--- a/replay.mjs
++++ b/replay.mjs
+@@ -1,5 +1,6 @@
+ // Appended to the round 152 fixture and its trial() helper by run.sh.
+ import {pathToFileURL} from 'node:url'
++const handover=process.env.HANDOVER==='1'
+ const refined=process.env.REFINED==='1'
+ const folder=process.env.PROPOSALS
+ const moduleAt=name=>import(pathToFileURL(folder+'/'+name+'.mjs').href)
+@@ -53,6 +54,7 @@
+     const task=JSON.parse(first)
+     const json=fields=>JSON.stringify({...task,...fields},null,2)+'\n'
+     assert.equal(json({}),first)
++    const notices=[]
+     const hiddenValues=/edition=|part-THREE|part-FOUR/
+     async function load(name,bytes,kind,identical=true){
+       step=name
+@@ -73,7 +75,14 @@
+       }
+       await title.waitFor()
+       assert.ok(await active(title),'selection')
+-      const expected={refs:refined?'References changed':'File changed',file:'File changed',
++      const labels={owner:'Owner changed',step:'Next step changed',id:'Owner ID changed',
++        both:'Task details changed',ownerRefs:'Task and references changed',stepRefs:'Task and references changed',
++        idRefs:'Task and references changed',all:'Task and references changed'}
++      const names={owner:'owner',step:'next step',id:'owner ID',both:'owner and next step',
++        ownerRefs:'owner and evidence references',stepRefs:'next step and evidence references',
++        idRefs:'owner ID and evidence references',all:'owner, next step and evidence references'}
++      const hasFields=Object.hasOwn(labels,kind)
++      const expected=hasFields?(handover?labels[kind]:kind.endsWith('Refs')||kind==='all'?'References changed':'File changed'):{refs:refined?'References changed':'File changed',file:'File changed',
+         same:refined?'Same as last read':'Same text in this copy',none:''}[kind]
+       assert.equal((await badge.allTextContents()).join(''),expected)
+       const {nodes}=await session.send('Accessibility.getFullAXTree')
+@@ -82,6 +91,9 @@
+       assert.ok(node,'focused task')
+       const description=node.description?.value||''
+       assert.doesNotMatch(description,hiddenValues)
++      assert.ok(node.name.value.includes(expected))
++      assert.doesNotMatch(node.name.value+' '+description,/\b(?:Design|Dev|p01|p02)\b|Check the agenda|Check the revised dates|edition=|part-THREE/)
++      notices.push([node.name.value,description])
+       if(kind==='none'){
+         assert.equal(await page.locator('#task-comparison').count(),0)
+         assert.doesNotMatch(description,/earlier draft|verify a save/)
+@@ -89,10 +101,14 @@
+         const note=await page.locator('#task-comparison').textContent()
+         assert.ok(description.includes(note))
+         if(kind==='same') assert.match(note,refined?/last two reads/:/this copy only/)
+-        else assert.match(note,kind==='refs' && refined?/Evidence references changed/:/task file changed/)
++        else if(hasFields && handover) assert.ok(note.includes('include '+names[kind]+'.'),note)
++        else assert.match(note,expected==='References changed'?/Evidence references changed/:/task file changed/)
+       }
+       assert.ok(await visible(title),'collapsed title')
+       await key('Enter')
++      const current=JSON.parse(bytes)
++      const expanded=await row.innerText()
++      assert.ok(expanded.includes(current.owner) && expanded.includes(current.next_step))
+       if(identical) assert.equal(await list.ariaSnapshot(),original)
+       assert.doesNotMatch(await row.innerText(),hiddenValues)
+       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+@@ -105,16 +121,29 @@
+     }
+     await load('unchanged',first,'same')
+     const query=json({refs:[addr+'?edition=NEW',urls[1],urls[2]]})
+-    const fragment=json({refs:[addr+'?edition=NEW',urls[1],addr+'#part-FOUR']})
+-    const order=json({refs:[...JSON.parse(fragment).refs].reverse()})
+-    for(const [name,bytes] of [['query',query],['fragment',fragment],['order',order]]){
+-      await load(name,bytes,'refs')
+-      compare(bytes,'source changed')
+-      await load(name+' again',bytes,'same')
++    const changed=JSON.parse(query).refs
++    const handoff={owner:'Dev',next_step:'Check the agenda'}
++    async function edit(name,fields,kind){
++      const bytes=json(fields)
++      await load(name,bytes,kind)
+       compare(bytes,'source changed')
+     }
+-    await load('format',order+'\n','file')
+-    await load('next step',json({refs:JSON.parse(order).refs,next_step:'Review later'}),'file')
++    await load('edition',query,'refs')
++    compare(query,'source changed')
++    await edit('handover and edition restored',handoff,'all')
++    assert.equal(JSON.stringify(notices[1])===JSON.stringify(notices[2]),!handover)
++    await edit('repeat',handoff,'same')
++    await edit('owner only',{next_step:handoff.next_step},'owner')
++    await edit('next step only',{next_step:'Review later'},'step')
++    await edit('both',{owner:'Dev'},'both')
++    await edit('owner and refs',{refs:changed},'ownerRefs')
++    await edit('next step and refs',{next_step:handoff.next_step},'stepRefs')
++    await edit('attach owner ID',{next_step:handoff.next_step,owner_id:'p01'},'id')
++    await edit('switch ID with same owner text',{next_step:handoff.next_step,owner_id:'p02'},'id')
++    await edit('remove ID and change refs',{next_step:handoff.next_step,refs:changed},'idRefs')
++    await load('format',json({next_step:handoff.next_step,refs:changed})+'\n','file')
++    await load('initial snapshot',first,'stepRefs')
++    compare(first,'same base')
+     await load('invalid list',json({refs:'invalid'}),'file',false)
+     await load('valid again',first,'file')
+     await load('remove',json({refs:undefined}),'refs',false)
+@@ -125,7 +154,7 @@
+     compare(query,'source changed')
+     assert.equal(read(path),first)
+     assert.deepEqual(errors,[])
+-    console.log(refined?'PASS':'CONTROL',root,base,width,folder?'draft checked':'UI only')
++    console.log(handover?'PASS':'REPRO',root,base,width,folder?'draft checked':'UI only')
+   }catch(error){console.error(root,base,width,step,errors);throw error}
+   finally{await page.close()}
+ }
+@@ -135,6 +164,7 @@
+   for(const root of ['crm','board']){
+     mkdirSync(root+'/tasks',{recursive:true})
+     const fixture=save(root)
++    for(const id of ['p01','p02']) fixture.files['people/'+id+'.json']=JSON.stringify({schema:'crm.person/1',id,name:'Design'})
+     for(const base of ['subvaults/crm-ui/','crm-ui-fallback/'])
+       for(const [width,height] of [[320,568],[390,844],[683,390],[1366,780]]) await check(fixture,root,base,width,height)
+   }
