@@ -1,0 +1,12 @@
+--- a/review.mjs
++++ b/review.mjs
+@@ -24,7 +24,8 @@
+       if (!origin || !present(origin.datasetId) || !present(origin.recordRevision) ||
+           !valid(origin.proposal)) return stop('Source unknown')
+       if (!fields.every(k => origin.proposal[k] === proposal[k])) return stop('Proposal mismatch')
+-      const path = 'crm/tasks/' + proposal.id + '.json'
++      const root = origin.path === 'board/tasks/' + proposal.id + '.json' ? 'board' : 'crm'
++      const path = root + '/tasks/' + proposal.id + '.json'
+       if (origin.path !== path) return stop('Source record mismatch')
+ 
+       // A single, fresh host snapshot must describe the active dataset and task.
