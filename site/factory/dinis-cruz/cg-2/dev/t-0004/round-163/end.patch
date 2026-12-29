@@ -1,0 +1,49 @@
+--- a/reader.mjs
++++ b/reader.mjs
+@@ -17,7 +17,7 @@
+       const box = item.getBoundingClientRect()
+       if (box.top >= innerHeight) break
+       if (box.top >= edge && box.bottom <= innerHeight) {
+-        anchor = item
++        anchor = {item, end:false}
+         return
+       }
+       // No whole reference may fit. Prefer the larger visible fragment
+@@ -25,7 +25,7 @@
+       const visible = Math.min(box.bottom, innerHeight) - Math.max(box.top, edge)
+       if (visible > mostVisible) {
+         mostVisible = visible
+-        anchor = item
++        anchor = {item, end:box.top < edge && box.bottom <= innerHeight}
+       }
+     }
+   }
+@@ -51,11 +51,23 @@
+       if (!target.isConnected || document.activeElement !== target) return
+       const gap = evidence ? 10 : 8
+       const top = menu() + gap
+-      if (widthChanged && saved && saved.parentElement === target) {
+-        const item = saved.getBoundingClientRect()
+-        // Keep the same first readable item even through consecutive resizes.
+-        scrollBy(0, Math.round(item.top - top))
+-        return
++      if (saved && saved.item.parentElement === target) {
++        const box = saved.item.getBoundingClientRect()
++        const end = saved.end && box.height > innerHeight - top - gap
++        if (widthChanged) {
++          // A complete reference still wins. For an oversized one, keep
++          // the ending only if it was visible before the turn.
++          const delta = end ? box.bottom - (innerHeight - gap) : box.top - top
++          scrollBy(0, Math.round(delta))
++          return
++        }
++        // A toolbar may hide the last line before the next turn.
++        if (end && box.bottom > innerHeight) {
++          scrollBy(0, Math.round(box.bottom - (innerHeight - gap)))
++          return
++        }
++        // More height may have revealed a complete neighbour.
++        remember()
+       }
+       const box = target.getBoundingClientRect()
+       if (!widthChanged && box.top < top && box.bottom > top) return
