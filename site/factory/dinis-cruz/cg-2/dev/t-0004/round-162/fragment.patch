@@ -1,0 +1,24 @@
+--- a/reader.mjs
++++ b/reader.mjs
+@@ -12,12 +12,20 @@
+     if (!list?.matches(listSelector)) return
+     const edge = menu()
+     if (list.getBoundingClientRect().top >= edge) return
++    let mostVisible = 0
+     for (const item of list.children) {
+       const box = item.getBoundingClientRect()
+       if (box.top >= innerHeight) break
+       if (box.top >= edge && box.bottom <= innerHeight) {
+         anchor = item
+-        break
++        return
++      }
++      // No whole reference may fit. Prefer the larger visible fragment
++      // even when a few pixels of the following reference are showing.
++      const visible = Math.min(box.bottom, innerHeight) - Math.max(box.top, edge)
++      if (visible > mostVisible) {
++        mostVisible = visible
++        anchor = item
+       }
+     }
+   }
