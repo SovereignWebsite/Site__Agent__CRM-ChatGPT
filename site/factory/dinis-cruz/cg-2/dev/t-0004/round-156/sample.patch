@@ -1,0 +1,80 @@
+--- a/sample.mjs
++++ b/sample.mjs
+@@ -5,20 +5,15 @@
+   const choice=document.querySelector('#change')
+   let version=0
+   const variants=[
+-    ['Design','Check the revised dates','TWO'],
+-    ['Design','Check the revised dates','NEW'],
+-    ['Dev','Check the agenda','TWO'],
+-    ['Design','Check the agenda','TWO'],
+-    ['Design','Review both dates','TWO']
++    [],['p01'],['p02'],[],['p01',true],['p02'],[null,true]
+   ]
+   sg.vfs.readText=async p=>{
+     const text=await readText(p)
+     if(p!==path || !version) return text
+     const task=JSON.parse(text)
+-    const [owner,step,edition]=variants[version]
+-    task.owner=owner
+-    task.next_step=step
+-    task.refs[1]='https://example.org/minutes?edition='+edition
++    const [id,edited]=variants[version]
++    if(id) task.owner_id=id
++    if(edited) task.refs[1]='https://example.org/minutes?edition=NEW'
+     return JSON.stringify(task,null,2)+'\n'
+   }
+   choice.value='0'
+@@ -28,6 +23,7 @@
+   urls.splice(0,urls.length,...['?edition=ONE','?edition=TWO','#part-THREE'].map(s=>'https://example.org/minutes'+s))
+   mkdirSync('crm/tasks',{recursive:true})
+   const {files,path}=save('crm')
++  for(const id of ['p01','p02']) files['people/'+id+'.json']=JSON.stringify({schema:'crm.person/1',id,name:'Design'})
+   writeFileSync('crm/vault-app/app.html',trial(read('dev.html')))
+   buildVoV('viewer')
+   const ui=Object.fromEntries(['app.js','app.css'].map(n=>['subvaults/crm-ui/'+n,read('viewer/crm-ui/'+n)]))
+@@ -39,10 +35,12 @@
+   <label for="change">Version to read</label>
+   <select id="change" style="display:block;max-width:100%;font:inherit;min-height:44px">
+     <option value="0">Start</option>
+-    <option value="1">1 · Edition</option>
+-    <option value="2">2 · Edition and handover</option>
+-    <option value="3">3 · Owner</option>
+-    <option value="4">4 · Next step</option>
++    <option value="1">1 · First link</option>
++    <option value="2">2 · Second link</option>
++    <option value="3">3 · No link</option>
++    <option value="4">4 · First link and edition</option>
++    <option value="5">5 · Second link and edition</option>
++    <option value="6">6 · No link and edition</option>
+   </select>
+   </section>`
+   let html=insert(read('viewer/loader/index.html'),'<nav id="nav"',panel)
+@@ -64,16 +62,22 @@
+     await title.press('Enter')
+     const initial=await list.ariaSnapshot()
+     assert.match(initial,/Same visible address as reference 1/)
+-    const revised=process.env.HANDOVER==='1'
+-    const expected=revised?
+-      ['References changed','Task and references changed','Owner changed','Next step changed','Same as last read']:
+-      ['References changed','References changed','File changed','File changed','Same as last read']
++    const revised=process.env.ASSIGNMENT==='1'
++    const operations=['added','replaced','removed']
++    const expected=[...operations.map(op=>'Owner ID '+(revised?op:'changed')),
++      ...Array(3).fill('Task and references changed'),'Same as last read']
+     for(const [i,label] of expected.entries()){
+-      if(i<4) await page.locator('#change').selectOption(String(i+1))
++      if(i<6) await page.locator('#change').selectOption(String(i+1))
+       await page.getByRole('button',{name:'Refresh tasks'}).press('Enter')
+       assert.equal(await title.locator('.badge').textContent(),label)
+       assert.ok(await title.evaluate(n=>n===document.activeElement))
++      const description=await page.locator('#task-comparison').textContent()
++      assert.doesNotMatch(description,/p01|p02|edition=/)
++      if(revised && i<6) assert.ok(description.includes('The owner ID was '+operations[i%3]+'.'))
++      else assert.doesNotMatch(description,/The owner ID was /)
+       await page.keyboard.press('Enter')
++      assert.ok((await row.innerText()).includes(description))
++      assert.doesNotMatch(await row.innerText(),/p01|p02|edition=/)
+       assert.equal(await list.ariaSnapshot(),initial)
+       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+       await row.getByRole('button',{name:'Back to task'}).tap()

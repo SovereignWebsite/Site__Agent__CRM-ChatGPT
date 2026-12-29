@@ -1,0 +1,36 @@
+--- a/crm/vault-app/app.html
++++ b/crm/vault-app/app.html
+@@ -656,7 +656,15 @@
+     const a = JSON.parse(before), b = JSON.parse(after);
+     const fields = [];
+     if (a.owner !== b.owner) fields.push('owner');
+-    if (a.owner_id !== b.owner_id) fields.push('owner ID');
++    // The model treats null and an absent owner ID as unlinked.
++    const from = a.owner_id ?? null, to = b.owner_id ?? null;
++    let operation = '';
++    if (from !== to) {
++      fields.push('owner ID');
++      const usable = id => id === null || (typeof id === 'string' && id.trim() !== '');
++      if (usable(from) && usable(to))
++        operation = from === null ? 'added' : to === null ? 'removed' : 'replaced';
++    }
+     if (a.next_step !== b.next_step) fields.push('next step');
+     const refs = t => !Object.hasOwn(t, 'refs') ? [] :
+       Array.isArray(t.refs) && t.refs.every(r => typeof r === 'string') ? t.refs : null;
+@@ -667,11 +675,14 @@
+       ['References changed', 'Evidence references changed in this copy.' + action] :
+       ['File changed', 'The task file changed in this copy.' + action];
+     const label = evidence ? 'Task and references changed' :
+-      fields.length > 1 ? 'Task details changed' : fields[0][0].toUpperCase() + fields[0].slice(1) + ' changed';
++      fields.length > 1 ? 'Task details changed' : operation ? 'Owner ID ' + operation : fields[0][0].toUpperCase() + fields[0].slice(1) + ' changed';
+     if (evidence) fields.push('evidence references');
+     const last = fields.pop();
+     const names = fields.length ? fields.join(', ') + ' and ' + last : last;
+-    return [label, 'Changes in this copy include ' + names + '.' + action];
++    if (!operation) return [label, 'Changes in this copy include ' + names + '.' + action];
++    const other = names === 'owner ID' ? '' : 'Changes in this copy include ' + names + '. ';
++    return [label, other + 'The owner ID was ' + operation +
++      '. Check the assignment in the source file before using an earlier draft.'];
+   }
+   function showComparison(row, summary, before, after) {
+     const changed = before !== after;

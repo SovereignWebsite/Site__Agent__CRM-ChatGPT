@@ -1,0 +1,111 @@
+--- a/replay.mjs
++++ b/replay.mjs
+@@ -1,6 +1,7 @@
+ // Appended to the round 152 fixture and its trial() helper by run.sh.
+ import {pathToFileURL} from 'node:url'
+ const handover=process.env.HANDOVER==='1'
++const revised=process.env.ASSIGNMENT==='1'
+ const refined=process.env.REFINED==='1'
+ const folder=process.env.PROPOSALS
+ const moduleAt=name=>import(pathToFileURL(folder+'/'+name+'.mjs').href)
+@@ -56,7 +57,7 @@
+     assert.equal(json({}),first)
+     const notices=[]
+     const hiddenValues=/edition=|part-THREE|part-FOUR/
+-    async function load(name,bytes,kind,identical=true){
++    async function load(name,bytes,kind,identical=true,operation=''){
+       step=name
+       await page.evaluate(({path,bytes})=>{
+         const v=sg.vfs
+@@ -82,7 +83,7 @@
+         ownerRefs:'owner and evidence references',stepRefs:'next step and evidence references',
+         idRefs:'owner ID and evidence references',all:'owner, next step and evidence references'}
+       const hasFields=Object.hasOwn(labels,kind)
+-      const expected=hasFields?(handover?labels[kind]:kind.endsWith('Refs')||kind==='all'?'References changed':'File changed'):{refs:refined?'References changed':'File changed',file:'File changed',
++      const expected=revised && operation && kind==='id'?'Owner ID '+operation:hasFields?(handover?labels[kind]:kind.endsWith('Refs')||kind==='all'?'References changed':'File changed'):{refs:refined?'References changed':'File changed',file:'File changed',
+         same:refined?'Same as last read':'Same text in this copy',none:''}[kind]
+       assert.equal((await badge.allTextContents()).join(''),expected)
+       const {nodes}=await session.send('Accessibility.getFullAXTree')
+@@ -101,6 +102,10 @@
+         const note=await page.locator('#task-comparison').textContent()
+         assert.ok(description.includes(note))
+         if(kind==='same') assert.match(note,refined?/last two reads/:/this copy only/)
++        else if(revised && operation){
++          assert.ok(note.includes('The owner ID was '+operation+'. Check the assignment in the source file'),note)
++          if(kind==='idRefs') assert.ok(note.includes('owner ID and evidence references'))
++        }
+         else if(hasFields && handover) assert.ok(note.includes('include '+names[kind]+'.'),note)
+         else assert.match(note,expected==='References changed'?/Evidence references changed/:/task file changed/)
+       }
+@@ -109,6 +114,12 @@
+       const current=JSON.parse(bytes)
+       const expanded=await row.innerText()
+       assert.ok(expanded.includes(current.owner) && expanded.includes(current.next_step))
++      assert.doesNotMatch(expanded,/\bp0[12]\b/)
++      if(operation){
++        const detail=await row.locator('summary + p').innerText()
++        assert.ok(description.includes(detail))
++        assert.equal(detail.includes('The owner ID was '),revised)
++      }else assert.doesNotMatch(description,/The owner ID was /)
+       if(identical) assert.equal(await list.ariaSnapshot(),original)
+       assert.doesNotMatch(await row.innerText(),hiddenValues)
+       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+@@ -123,9 +134,9 @@
+     const query=json({refs:[addr+'?edition=NEW',urls[1],urls[2]]})
+     const changed=JSON.parse(query).refs
+     const handoff={owner:'Dev',next_step:'Check the agenda'}
+-    async function edit(name,fields,kind){
++    async function edit(name,fields,kind,operation){
+       const bytes=json(fields)
+-      await load(name,bytes,kind)
++      await load(name,bytes,kind,true,operation)
+       compare(bytes,'source changed')
+     }
+     await load('edition',query,'refs')
+@@ -138,9 +149,9 @@
+     await edit('both',{owner:'Dev'},'both')
+     await edit('owner and refs',{refs:changed},'ownerRefs')
+     await edit('next step and refs',{next_step:handoff.next_step},'stepRefs')
+-    await edit('attach owner ID',{next_step:handoff.next_step,owner_id:'p01'},'id')
+-    await edit('switch ID with same owner text',{next_step:handoff.next_step,owner_id:'p02'},'id')
+-    await edit('remove ID and change refs',{next_step:handoff.next_step,refs:changed},'idRefs')
++    await edit('attach owner ID',{next_step:handoff.next_step,owner_id:'p01'},'id','added')
++    await edit('switch ID with same owner text',{next_step:handoff.next_step,owner_id:'p02'},'id','replaced')
++    await edit('remove ID and change refs',{next_step:handoff.next_step,refs:changed},'idRefs','removed')
+     await load('format',json({next_step:handoff.next_step,refs:changed})+'\n','file')
+     await load('initial snapshot',first,'stepRefs')
+     compare(first,'same base')
+@@ -149,12 +160,32 @@
+     await load('remove',json({refs:undefined}),'refs',false)
+     assert.equal(await list.count(),0)
+     await load('restore',first,'refs')
++    // Same display name throughout. In the second pass every operation
++    // also changes a hidden edition. A repeat read must clear the notice.
++    for(const mixed of [false,true]){
++      const descriptions=new Set()
++      for(const [operation,id] of [['added','p01'],['replaced','p02'],['removed',undefined]]){
++        const fields={}
++        if(id) fields.owner_id=id
++        if(mixed && operation!=='replaced') fields.refs=changed
++        const bytes=json(fields)
++        await load(operation,bytes,mixed?'idRefs':'id',true,operation)
++        descriptions.add(notices.at(-1)[1])
++        const verdict=bytes===first?'same base':'source changed'
++        compare(bytes,verdict)
++        await load('repeat '+operation,bytes,'same')
++        compare(bytes,verdict)
++      }
++      assert.equal(descriptions.size,revised?3:1)
++    }
++    await load('reset',first,'refs')
++    await load('null owner ID',json({owner_id:null}),revised?'file':'id')
+     await load('failed read',null,'none')
+     await load('retry',query,'none')
+     compare(query,'source changed')
+     assert.equal(read(path),first)
+     assert.deepEqual(errors,[])
+-    console.log(handover?'PASS':'REPRO',root,base,width,folder?'draft checked':'UI only')
++    console.log(revised?'PASS':'REPRO',root,base,width,folder?'draft checked':'UI only')
+   }catch(error){console.error(root,base,width,step,errors);throw error}
+   finally{await page.close()}
+ }
