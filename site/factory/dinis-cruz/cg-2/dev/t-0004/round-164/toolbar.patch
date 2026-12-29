@@ -1,0 +1,46 @@
+--- a/reader.mjs
++++ b/reader.mjs
+@@ -17,7 +17,7 @@
+       const box = item.getBoundingClientRect()
+       if (box.top >= innerHeight) break
+       if (box.top >= edge && box.bottom <= innerHeight) {
+-        anchor = {item, end:false}
++        anchor = {item, y:scrollY, end:false}
+         return
+       }
+       // No whole reference may fit. Prefer the larger visible fragment
+@@ -25,7 +25,7 @@
+       const visible = Math.min(box.bottom, innerHeight) - Math.max(box.top, edge)
+       if (visible > mostVisible) {
+         mostVisible = visible
+-        anchor = {item, end:box.top < edge && box.bottom <= innerHeight}
++        anchor = {item, y:scrollY, end:box.top < edge && box.bottom <= innerHeight}
+       }
+     }
+   }
+@@ -61,13 +61,21 @@
+           scrollBy(0, Math.round(delta))
+           return
+         }
+-        // A toolbar may hide the last line before the next turn.
+-        if (end && box.bottom > innerHeight) {
+-          scrollBy(0, Math.round(box.bottom - (innerHeight - gap)))
++        // A real scroll replaces the anchor, even if the same neighbour
++        // remains visible. Do not undo a scroll queued before this frame.
++        if (saved !== anchor || scrollY !== saved.y) return
++        const ending = saved.end ? saved.item : saved.previousEnd
++        const prior = ending?.parentElement === target && ending.getBoundingClientRect()
++        if (prior && prior.top < menu() && prior.height > innerHeight - top - gap &&
++            prior.bottom > innerHeight) {
++          scrollBy(0, Math.round(prior.bottom - (innerHeight - gap)))
+           return
+         }
+-        // More height may have revealed a complete neighbour.
++        // A taller viewport can briefly expose the following reference.
++        // Retain the previous ending only across height-only changes.
+         remember()
++        if (anchor && prior && prior.top < menu() && prior.bottom <= innerHeight)
++          anchor.previousEnd = ending
+       }
+       const box = target.getBoundingClientRect()
+       if (!widthChanged && box.top < top && box.bottom > top) return
