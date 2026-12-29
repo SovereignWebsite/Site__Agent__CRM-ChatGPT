@@ -1,0 +1,53 @@
+--- a/replay.mjs
++++ b/replay.mjs
+@@ -1,6 +1,7 @@
+ // Appended to the round 152 fixture and its trial() helper by run.sh.
+ import {pathToFileURL} from 'node:url'
+ const handover=process.env.HANDOVER==='1'
++const specific=process.env.BADGE==='1'
+ const revised=process.env.ASSIGNMENT==='1'
+ const refined=process.env.REFINED==='1'
+ const folder=process.env.PROPOSALS
+@@ -83,7 +84,8 @@
+         ownerRefs:'owner and evidence references',stepRefs:'next step and evidence references',
+         idRefs:'owner ID and evidence references',all:'owner, next step and evidence references'}
+       const hasFields=Object.hasOwn(labels,kind)
+-      const expected=revised && operation && kind==='id'?'Owner ID '+operation:hasFields?(handover?labels[kind]:kind.endsWith('Refs')||kind==='all'?'References changed':'File changed'):{refs:refined?'References changed':'File changed',file:'File changed',
++      const expected=specific && kind==='idRefs'?'Owner ID '+operation+' · References changed':
++        revised && operation && kind==='id'?'Owner ID '+operation:hasFields?(handover?labels[kind]:kind.endsWith('Refs')||kind==='all'?'References changed':'File changed'):{refs:refined?'References changed':'File changed',file:'File changed',
+         same:refined?'Same as last read':'Same text in this copy',none:''}[kind]
+       assert.equal((await badge.allTextContents()).join(''),expected)
+       const {nodes}=await session.send('Accessibility.getFullAXTree')
+@@ -163,13 +165,14 @@
+     // Same display name throughout. In the second pass every operation
+     // also changes a hidden edition. A repeat read must clear the notice.
+     for(const mixed of [false,true]){
+-      const descriptions=new Set()
++      const descriptions=new Set(), titles=new Set()
+       for(const [operation,id] of [['added','p01'],['replaced','p02'],['removed',undefined]]){
+         const fields={}
+         if(id) fields.owner_id=id
+         if(mixed && operation!=='replaced') fields.refs=changed
+         const bytes=json(fields)
+         await load(operation,bytes,mixed?'idRefs':'id',true,operation)
++        titles.add(notices.at(-1)[0])
+         descriptions.add(notices.at(-1)[1])
+         const verdict=bytes===first?'same base':'source changed'
+         compare(bytes,verdict)
+@@ -177,6 +180,7 @@
+         compare(bytes,verdict)
+       }
+       assert.equal(descriptions.size,revised?3:1)
++      assert.equal(titles.size,mixed && !specific?1:3)
+     }
+     await load('reset',first,'refs')
+     await load('null owner ID',json({owner_id:null}),revised?'file':'id')
+@@ -185,7 +189,7 @@
+     compare(query,'source changed')
+     assert.equal(read(path),first)
+     assert.deepEqual(errors,[])
+-    console.log(revised?'PASS':'REPRO',root,base,width,folder?'draft checked':'UI only')
++    console.log(specific?'PASS':'REPRO',root,base,width,folder?'draft checked':'UI only')
+   }catch(error){console.error(root,base,width,step,errors);throw error}
+   finally{await page.close()}
+ }

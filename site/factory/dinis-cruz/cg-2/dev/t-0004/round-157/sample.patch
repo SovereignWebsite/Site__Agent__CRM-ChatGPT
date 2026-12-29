@@ -1,0 +1,90 @@
+--- a/sample.mjs
++++ b/sample.mjs
+@@ -49,13 +49,18 @@
+   html=html.replace(/<footer>.*?<\/footer>/,'<footer>Reload to start over. No changes are saved or sent.</footer>')
+   writeFileSync(process.env.SAMPLE,html,{flag:'wx'})
+   const url=pathToFileURL(process.env.SAMPLE).href
+-  for(const [width,height] of [[320,568],[390,844],[683,390],[1366,780]]){
++  const specific=process.env.BADGE==='1'
++  for(const scale of [2,1]) for(const [width,height] of [[320,568],[390,844],[683,390],[1366,780]]){
+     const page=await browser.newPage({offline:true,hasTouch:true,viewport:{width,height}})
+     page.setDefaultTimeout(6000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     page.on('request',r=>{if(r.url()!==url) errors.push('unexpected request')})
+     await page.goto(url)
++    // Enlarge only task titles and their badges. This is a CSS stress test.
++    if(scale===2) await page.addStyleTag({content:
++      '.task-list summary{font-size:30px!important}.task-list summary .badge{font-size:24px!important}'})
++    const session=await page.context().newCDPSession(page)
+     const row=page.locator('details[data-path="'+path+'"]')
+     const title=row.locator('summary')
+     const list=row.locator('ol')
+@@ -65,14 +70,39 @@
+     const revised=process.env.ASSIGNMENT==='1'
+     const operations=['added','replaced','removed']
+     const expected=[...operations.map(op=>'Owner ID '+(revised?op:'changed')),
+-      ...Array(3).fill('Task and references changed'),'Same as last read']
++      ...operations.map(op=>specific?'Owner ID '+op+' · References changed':'Task and references changed'),'Same as last read']
++    let clipped=0
++    const visible=async phase=>{
++      const ok=await title.evaluate((n,k)=>{
++      const badge=n.querySelector('.badge')
++      const nav=document.querySelector('#nav').getBoundingClientRect()
++      const fits=el=>{
++        const r=el.getBoundingClientRect()
++        return r.top>=nav.bottom && r.bottom<=innerHeight && r.left>=0 && r.right<=innerWidth &&
++          el.scrollWidth<=el.clientWidth+1
++      }
++      return n===document.activeElement && fits(n) && fits(badge) &&
++        parseFloat(getComputedStyle(n).fontSize)===15*k &&
++        parseFloat(getComputedStyle(badge).fontSize)===12*k
++      },scale)
++      if(!ok && !specific && scale===2){
++        assert.ok(await title.evaluate(n=>n===document.activeElement))
++        clipped++
++      }else assert.ok(ok,[width,scale,phase].join(' '))
++    }
++    const titles=new Set()
+     for(const [i,label] of expected.entries()){
+       if(i<6) await page.locator('#change').selectOption(String(i+1))
+       await page.getByRole('button',{name:'Refresh tasks'}).press('Enter')
+       assert.equal(await title.locator('.badge').textContent(),label)
+-      assert.ok(await title.evaluate(n=>n===document.activeElement))
++      await visible('refresh '+i)
++      const {nodes}=await session.send('Accessibility.getFullAXTree')
++      const selected=nodes.find(n=>n.name?.value?.includes('Offer two pilot dates') && n.properties?.some(p=>p.name==='focused' && p.value.value))
++      assert.ok(selected?.name.value.includes(label))
++      if(i>=3 && i<=5) titles.add(selected.name.value)
+       const description=await page.locator('#task-comparison').textContent()
+-      assert.doesNotMatch(description,/p01|p02|edition=/)
++      assert.ok(selected.description.value.includes(description))
++      assert.doesNotMatch(selected.name.value+description,/p01|p02|edition=/)
+       if(revised && i<6) assert.ok(description.includes('The owner ID was '+operations[i%3]+'.'))
+       else assert.doesNotMatch(description,/The owner ID was /)
+       await page.keyboard.press('Enter')
+@@ -80,17 +110,20 @@
+       assert.doesNotMatch(await row.innerText(),/p01|p02|edition=/)
+       assert.equal(await list.ariaSnapshot(),initial)
+       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
++      await page.keyboard.press('Tab')
++      assert.ok(await list.evaluate(n=>n===document.activeElement))
++      await page.keyboard.press('Escape')
++      await visible('escape '+i)
+       await row.getByRole('button',{name:'Back to task'}).tap()
+-      assert.ok(await title.evaluate(n=>n===document.activeElement &&
+-        n.getBoundingClientRect().top>=document.querySelector('#nav').getBoundingClientRect().bottom &&
+-        n.getBoundingClientRect().bottom<=innerHeight))
++      await visible('back '+i)
+     }
++    assert.equal(titles.size,specific?3:1)
+     await page.reload()
+     await title.waitFor()
+     assert.equal(await title.locator('.badge').count(),0)
+     assert.equal(await page.evaluate(p=>sg.vfs.readText(p),path),files[path])
+     assert.deepEqual(errors,[])
+     await page.close()
+-    console.log('Sample passed',width)
++    console.log('Sample passed',scale,width,'clipped',clipped)
+   }
+ }finally{await browser.close()}
