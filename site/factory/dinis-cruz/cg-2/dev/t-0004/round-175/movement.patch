@@ -1,0 +1,46 @@
+--- a/scroll.inc
++++ b/scroll.inc
+@@ -1,13 +1,23 @@
+       if(by==='ArrowDown'){
+         // One keypress. Require real movement before counting stable frames.
+         const start=Date.now()
+-        try {
+-          await page.waitForFunction(y=>scrollY>y,tall.scroll,{polling:'raf',timeout:3000})
+-        } catch(error) {
+-          console.error('No confirmed keyboard movement', {trial,root,base,width,
+-            before:tall.scroll,after:await read().then(m=>m.scroll)})
+-          throw error
+-        }
++        // Use the same evaluation path as the settle check under the viewer CSP.
++        const advanced=await page.evaluate(previous=>new Promise(resolve=>{
++          let frame
++          const timer=setTimeout(()=>{
++            cancelAnimationFrame(frame)
++            resolve(false)
++          },3000)
++          function sample(){
++            if(scrollY>previous){
++              clearTimeout(timer)
++              return resolve(true)
++            }
++            frame=requestAnimationFrame(sample)
++          }
++          sample()
++        }),tall.scroll)
++        assert.ok(advanced,'ArrowDown did not advance within 3000 ms')
+         const firstMs=Date.now()-start
+         const stopped=await page.evaluate(()=>new Promise(resolve=>{
+           const since=performance.now()
+--- a/guard.sh
++++ b/guard.sh
+@@ -24,7 +24,9 @@
+ cat >>"$tmp/round-165/turn.inc" <<'JS'
+   const replay=()=>check(browser,tmp,false,'board',linked,'pair',320,568)
+   if(process.argv[2]==='delay') assert.equal(await replay(),1)
+-  else await assert.rejects(replay,/waitForFunction: Timeout 3000ms exceeded/)
++  else await assert.rejects(replay,{
++    code:'ERR_ASSERTION',message:'ArrowDown did not advance within 3000 ms'
++  })
+   console.log('PASS injected',process.argv[2])
+ }finally{
+   await browser.close()
