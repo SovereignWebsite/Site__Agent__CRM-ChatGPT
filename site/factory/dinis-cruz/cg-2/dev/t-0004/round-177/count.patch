@@ -1,0 +1,69 @@
+--- a/operation.mjs
++++ b/operation.mjs
+@@ -3,3 +3,12 @@
+ export function mentions(operation) {
+   return entry => entry?.operation === operation || entry?.proposal?.operation === operation
+ }
++
++// Only the preparation can identify which operation to count.
++// The pulled history may contain multiple matches in any order.
++export function preparedOperation(history) {
++  const entry = history.at(-1)
++  const id = entry?.operation
++  if (typeof id !== 'string' || !id.trim() || entry.proposal?.operation !== id) return null
++  return history.filter(mentions(id)).length === 1 ? id : null
++}
+--- a/readback.mjs
++++ b/readback.mjs
+@@ -1,4 +1,4 @@
+-import {mentions} from './operation.mjs'
++import {mentions,preparedOperation} from './operation.mjs'
+ // Host-private inputs from round 166 and a separate, fresh task read.
+ // The result is display-only. No state authorises retry or another write.
+ export function readback(prepared, pulled) {
+@@ -17,8 +17,7 @@
+   const entry = candidate.history.at(-1)
+   const op = entry?.operation
+   if (typeof op !== 'string' || !op.trim()) return unknown
+-  if (entry.proposal?.operation !== op ||
+-      candidate.history.filter(mentions(op)).length !== 1) return ambiguous
++  if (preparedOperation(candidate.history) === null) return ambiguous
+ 
+   if (!Array.isArray(task.history)) return ambiguous
+   const matches = task.history.filter(mentions(op))
+--- a/result.mjs
++++ b/result.mjs
+@@ -1,4 +1,4 @@
+-import {mentions} from './operation.mjs'
++import {mentions,preparedOperation} from './operation.mjs'
+ import {readback} from './readback.mjs'
+ 
+ // Preserve the receipt decision. Only compare evidence from the bound task.
+@@ -17,20 +17,22 @@
+   if (state === 'Unverified') return {state}
+   const {candidate,expected} = prepared
+   const task = JSON.parse(pulled.recordText)
+-  const operation = candidate.history.at(-1).operation
+-  const entries = Array.isArray(task.history)
++  const operation = preparedOperation(candidate.history)
++  const entries = operation !== null && Array.isArray(task.history)
+     ? task.history.filter(mentions(operation)).length : null
+   const evidenceChanged = !same(candidate.x_evidence,task.x_evidence)
+-  return {state,entries,evidenceChanged,path:expected.path,
++  const count = operation === null ? {ambiguousOperation:true} : {entries}
++  return {state,...count,evidenceChanged,path:expected.path,
+     owner:candidate.owner,next:candidate.next_step}
+ }
+ 
+ // Render into a dedicated result region after an explicit check. Never edit the draft.
+ export function showResult(region,result) {
+-  const {state,entries,evidenceChanged,path,owner,next} = result
++  const {state,entries,ambiguousOperation,evidenceChanged,path,owner,next} = result
+   const parts = [state]
+   if (path) {
+-    if (state === 'Review history') parts.push(entries === null ? 'History unavailable'
++    if (ambiguousOperation) parts.push('Check the draft operation ID')
++    else if (state === 'Review history') parts.push(entries === null ? 'History unavailable'
+       : entries + (entries === 1 ? ' entry' : ' entries') + ' for this operation')
+     if (evidenceChanged) parts.push(state === 'Review history'
+       ? 'Evidence changed too' : 'Evidence changed')

@@ -1,0 +1,29 @@
+--- a/index.html
++++ b/index.html
+@@ -42,6 +42,8 @@
+ <label>Copied history<select name="history">
+ <option value="last">Matching entry, then conflict</option>
+ <option value="first">Conflict, then matching entry</option>
++<option value="mixed-last">Conflicting draft ID last</option>
++<option value="mixed-first">Conflicting draft ID first</option>
+ <option value="duplicate">Two identical entries</option>
+ <option value="replace">One conflicting entry</option>
+ <option value="missing">History unavailable</option>
+@@ -126,7 +128,16 @@
+   event.preventDefault()
+   const data=new FormData(form)
+   const plan=practice(data.get('root'))
+-  const snapshot=sample(plan,data.get('history'),data.has('change'))
++  const order=data.get('history')
++  const mixed=order==='mixed-first' || order==='mixed-last'
++  if(mixed){
++    const rows=plan.candidate.history
++    const copy=structuredClone(rows.at(-1))
++    copy.operation='other-id'
++    if(order==='mixed-first') rows.unshift(copy)
++    else rows.push(copy)
++  }
++  const snapshot=sample(plan,mixed?'single':order,data.has('change'))
+   result.hidden=false
+   showResult(result,describe(plan,snapshot))
+   rememberCheck()
