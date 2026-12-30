@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Check copied history · CRM practice</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:38rem;padding:1rem;font:1rem/1.45 system-ui;color:#142b34;background:#f6f8f9;overflow-wrap:anywhere}
+h1,h2,p{margin:.25rem 0}h1{font-size:1.55rem}h2{font-size:1.25rem}
+label{display:block;margin:.75rem 0}select,button{display:block;font:inherit;min-height:44px;width:100%;border:1px solid #59717a;border-radius:.35rem;padding:.45rem;background:white;color:inherit}
+button{background:#095452;color:white;font-weight:bold}
+:focus{outline:3px solid #185bc0;outline-offset:3px}
+aside,section{margin-top:1rem;padding:.85rem;background:white;border-left:.3rem solid #095452}
+section{border-color:#9a5100}section p:first-of-type{font-weight:650}
+</style>
+<main>
+<h1>Check copied history</h1>
+<p>Synthetic examples only. Nothing is saved or sent.</p>
+<form>
+<label>Task folder<select name="root"><option>crm</option><option>board</option></select></label>
+<label>Copied history<select name="history">
+<option value="last">Matching entry, then conflict</option>
+<option value="first">Conflict, then matching entry</option>
+<option value="duplicate">Two identical entries</option>
+<option value="replace">One conflicting entry</option>
+<option value="missing">History unavailable</option>
+<option value="single">One matching entry</option>
+</select></label>
+<label><input type="checkbox" name="change" checked> Evidence changed from r2 to r3</label>
+<aside><b>Draft reason</b><p id="draft"></p></aside>
+<p><button type="submit" disabled>Check this copy</button></p>
+</form>
+<section hidden aria-label="Check result"></section>
+</main>
+<script type="module">
+import {practice,sample} from './practice.mjs'
+import {describe,showResult} from './result.mjs'
+const form=document.querySelector('form')
+const result=document.querySelector('section')
+document.querySelector('#draft').textContent=practice('crm').candidate.history.at(-1).proposal.reason
+form.addEventListener('input',()=>{result.hidden=true;result.removeAttribute("aria-label");result.replaceChildren()})
+form.addEventListener('submit',event=>{
+  event.preventDefault()
+  const data=new FormData(form)
+  const plan=practice(data.get('root'))
+  const snapshot=sample(plan,data.get('history'),data.has('change'))
+  result.hidden=false
+  showResult(result,describe(plan,snapshot))
+})
+form.querySelector("button").disabled=false
+</script>
+</html>
