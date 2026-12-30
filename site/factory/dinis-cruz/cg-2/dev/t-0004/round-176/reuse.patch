@@ -1,0 +1,66 @@
+--- a/plan.mjs
++++ b/plan.mjs
+@@ -1,3 +1,4 @@
++import {mentions} from './operation.mjs'
+ // Copy-only proposal rehearsal. The caller supplies a host-held handover
+ // and a fresh snapshot. Neither identity nor revision comes from a download.
+ import {createReviewer} from './review.mjs'
+@@ -29,6 +30,8 @@
+     datasetId:origin.datasetId, path:review.path,
+     recordRevision:origin.recordRevision, recordText:text, owner:actor
+   }
++  // A pre-existing operation cannot prove this preparation succeeded.
++  if (task.history?.some(mentions(review.proposal.operation))) return {state:'Review history'}
+   // Reuse the adapter's transformation and history rules in memory.
+   // No host writer is used. The eventual store must compare all five
+   // expected values atomically, including after an intervening change.
+--- a/readback.mjs
++++ b/readback.mjs
+@@ -1,3 +1,4 @@
++import {mentions} from './operation.mjs'
+ // Host-private inputs from round 166 and a separate, fresh task read.
+ // The result is display-only. No state authorises retry or another write.
+ export function readback(prepared, pulled) {
+@@ -9,17 +10,18 @@
+   if (!expected || !Array.isArray(candidate?.history) ||
+       ![datasetId,path,recordRevision,recordText].every(s => typeof s === 'string' && s.trim()) ||
+       datasetId !== expected.datasetId || path !== expected.path) return unknown
+-  const entry = candidate.history.at(-1)
+-  const op = entry?.operation
+-  if (!op || entry.proposal?.operation !== op ||
+-      candidate.history.filter(h => h?.operation === op).length !== 1) return ambiguous
+-
+   let task
+   try { task = JSON.parse(recordText) } catch { return unknown }
+   if (task?.id !== candidate.id || task.schema !== 'crm.task/1') return unknown
+   if (recordText === expected.recordText) return unknown
++  const entry = candidate.history.at(-1)
++  const op = entry?.operation
++  if (typeof op !== 'string' || !op.trim()) return unknown
++  if (entry.proposal?.operation !== op ||
++      candidate.history.filter(mentions(op)).length !== 1) return ambiguous
++
+   if (!Array.isArray(task.history)) return ambiguous
+-  const matches = task.history.filter(h => h?.operation === op)
++  const matches = task.history.filter(mentions(op))
+   if (matches.length > 1 || (matches.length === 1 &&
+       JSON.stringify(matches[0]) !== JSON.stringify(entry))) return ambiguous
+   if (recordRevision === expected.recordRevision ||
+--- a/result.mjs
++++ b/result.mjs
+@@ -1,4 +1,5 @@
+-import {readback} from '../round-167/readback.mjs'
++import {mentions} from './operation.mjs'
++import {readback} from './readback.mjs'
+ 
+ // Preserve the receipt decision. Only compare evidence from the bound task.
+ // Compare JSON objects without treating property order as an evidence edit.
+@@ -18,7 +19,7 @@
+   const task = JSON.parse(pulled.recordText)
+   const operation = candidate.history.at(-1).operation
+   const entries = Array.isArray(task.history)
+-    ? task.history.filter(h => h?.operation === operation).length : null
++    ? task.history.filter(mentions(operation)).length : null
+   const evidenceChanged = !same(candidate.x_evidence,task.x_evidence)
+   return {state,entries,evidenceChanged,path:expected.path,
+     owner:candidate.owner,next:candidate.next_step}
