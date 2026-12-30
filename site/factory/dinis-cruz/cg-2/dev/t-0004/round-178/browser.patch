@@ -1,0 +1,74 @@
+--- a/browser.cjs
++++ b/browser.cjs
+@@ -16,18 +16,18 @@
+       await page.route('**/*',r=>{
+         const rel=r.request().url().slice(origin.length)
+         if(!r.request().url().startsWith(origin) ||
+-           !['control','round-168'].some(dir=>files.some(f=>dir+'/'+f===rel))) return r.abort()
++           !['previous','round-168'].some(dir=>files.some(f=>dir+'/'+f===rel))) return r.abort()
+         return r.fulfill({path:path.join(base,rel),contentType:rel.endsWith('.html')?'text/html':'text/javascript'})
+       })
+       const button=page.locator('button'), panel=page.locator('section')
+-      for(const folder of ['control','round-168']){
++      for(const folder of ['previous','round-168']){
+         await page.goto(origin+folder+'/index.html')
+         for(const [width,height] of [[320,568],[1366,780]]){
+           await page.setViewportSize({width,height})
+           for(const root of ['crm','board']) for(const changed of [false,true]){
+             await page.selectOption('[name=root]',root)
+             await page.locator('[name=change]').setChecked(changed)
+-            for(const order of ['last','mixed-last','mixed-first','first']){
++            for(const order of ['single','extra-last','extra-first','last']){
+               await page.selectOption('[name=history]',order)
+               assert.ok(await panel.isHidden())
+               assert.equal(await panel.getAttribute('aria-label'),null)
+@@ -38,17 +38,19 @@
+                 requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))))
+               const text=await panel.innerText(), label=await panel.getAttribute('aria-label')
+               for(const content of [text,label]){
+-                assert.ok(content.includes('Review history') && content.includes(root+'/tasks/t-0042.json'))
+-                assert.ok(content.includes('Design') && content.includes('Confirm both dates'))
+-                assert.equal(content.includes('Evidence changed too'),changed)
+-                assert.ok(!content.includes('Recorded in this copy'))
+-                if(folder==='round-168' && order.startsWith('mixed')){
+-                  assert.ok(content.includes('Check the draft operation ID'))
+-                  assert.doesNotMatch(content,/\b\d+ entr|undefined|History unavailable/)
+-                }else{
+-                  assert.ok(content.includes(folder==='control' && order==='mixed-last'
+-                    ?'1 entry for this operation':'2 entries for this operation'))
+-                  assert.ok(!content.includes('Check the draft operation ID'))
++                assert.ok(content.includes(root+'/tasks/t-0042.json') && content.includes('Design'))
++                assert.equal(content.includes('Evidence changed'),changed)
++                const blocked=folder==='round-168' && order.startsWith('extra')
++                const expected=blocked?'Review draft history':order==='last'?'Review history':
++                  changed?'Review changes':'Recorded in this copy'
++                assert.ok(content.startsWith(expected),content)
++                assert.equal(content.includes('Recorded in this copy'),expected==='Recorded in this copy')
++                assert.equal(content.includes('Expected one new entry and no edits to earlier history'),blocked)
++                assert.equal(content.includes('Confirm both dates'),!blocked)
++                assert.equal(content.includes('2 entries for this operation'),order==='last')
++                if(blocked){
++                  assert.ok(content.includes('Keep the draft'))
++                  assert.doesNotMatch(content,/undefined|for this operation/)
+                 }
+               }
+               assert.equal(await page.locator('#draft').innerText(),'Awaiting a reply')
+@@ -57,8 +59,8 @@
+                 document.documentElement.scrollWidth<=innerWidth))
+               await page.keyboard.press('Shift+Tab')
+               assert.ok(await button.evaluate(el=>document.activeElement===el))
+-              if(folder==='control') old++
+-              else if(order.startsWith('mixed')) hidden++
++              if(folder==='previous') old++
++              else if(order.startsWith('extra')) hidden++
+               else clean++
+             }
+           }
+@@ -68,6 +70,6 @@
+     }
+     assert.deepEqual(errors,[])
+     assert.deepEqual([old,hidden,clean],[64,32,32])
+-    console.log('PASS',old,'controls,',hidden,'withheld counts,',clean,'clean counts')
++    console.log('PASS',old,'controls,',hidden,'draft warnings,',clean,'other results')
+   }finally{await browser.close()}
+ })().catch(e=>{console.error(e);process.exitCode=1})

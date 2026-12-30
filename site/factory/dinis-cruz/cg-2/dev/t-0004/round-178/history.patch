@@ -1,0 +1,61 @@
+--- a/readback.mjs
++++ b/readback.mjs
+@@ -10,14 +10,26 @@
+   if (!expected || !Array.isArray(candidate?.history) ||
+       ![datasetId,path,recordRevision,recordText].every(s => typeof s === 'string' && s.trim()) ||
+       datasetId !== expected.datasetId || path !== expected.path) return unknown
+-  let task
+-  try { task = JSON.parse(recordText) } catch { return unknown }
++  let task, base
++  try {
++    task = JSON.parse(recordText)
++    base = JSON.parse(expected.recordText)
++  } catch { return unknown }
++  if (base?.schema !== 'crm.task/1' || base.id !== candidate.id ||
++      base.owner !== expected.owner || (base.history != null && !Array.isArray(base.history))) return unknown
+   if (task?.id !== candidate.id || task.schema !== 'crm.task/1') return unknown
+   if (recordText === expected.recordText) return unknown
+   const entry = candidate.history.at(-1)
+   const op = entry?.operation
+   if (typeof op !== 'string' || !op.trim()) return unknown
+   if (preparedOperation(candidate.history) === null) return ambiguous
++
++  // The prepared copy must extend the reviewed task by exactly one row.
++  // A later change in the pulled task alone still follows the normal checks.
++  const prior = base.history ?? []
++  if (candidate.history.length !== prior.length + 1 ||
++      JSON.stringify(candidate.history.slice(0,-1)) !== JSON.stringify(prior))
++    return 'Review draft history'
+ 
+   if (!Array.isArray(task.history)) return ambiguous
+   const matches = task.history.filter(mentions(op))
+--- a/result.mjs
++++ b/result.mjs
+@@ -17,6 +17,10 @@
+   if (state === 'Unverified') return {state}
+   const {candidate,expected} = prepared
+   const task = JSON.parse(pulled.recordText)
++  if (state === 'Review draft history') return {
++    state, path:expected.path, owner:expected.owner,
++    evidenceChanged:!same(candidate.x_evidence,task.x_evidence)
++  }
+   const operation = preparedOperation(candidate.history)
+   const entries = operation !== null && Array.isArray(task.history)
+     ? task.history.filter(mentions(operation)).length : null
+@@ -31,12 +35,14 @@
+   const {state,entries,ambiguousOperation,evidenceChanged,path,owner,next} = result
+   const parts = [state]
+   if (path) {
+-    if (ambiguousOperation) parts.push('Check the draft operation ID')
++    if (state === 'Review draft history') parts.push('Expected one new entry and no edits to earlier history')
++    else if (ambiguousOperation) parts.push('Check the draft operation ID')
+     else if (state === 'Review history') parts.push(entries === null ? 'History unavailable'
+       : entries + (entries === 1 ? ' entry' : ' entries') + ' for this operation')
+     if (evidenceChanged) parts.push(state === 'Review history'
+       ? 'Evidence changed too' : 'Evidence changed')
+-    parts.push('Source · '+path,'Reviewed owner · '+owner,'Proposed next step · '+next)
++    parts.push('Source · '+path,'Reviewed owner · '+owner)
++    if (state !== 'Review draft history') parts.push('Proposed next step · '+next)
+   }
+   if (state !== 'Recorded in this copy') parts.push('Keep the draft and check the source before retrying.')
+   region.replaceChildren(...parts.map((text,i) => {

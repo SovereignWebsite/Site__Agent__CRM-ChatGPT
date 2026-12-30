@@ -1,0 +1,31 @@
+--- a/index.html
++++ b/index.html
+@@ -42,6 +42,8 @@
+ <label>Copied history<select name="history">
+ <option value="last">Matching entry, then conflict</option>
+ <option value="first">Conflict, then matching entry</option>
++<option value="extra-last">Extra draft entry last</option>
++<option value="extra-first">Extra draft entry first</option>
+ <option value="mixed-last">Conflicting draft ID last</option>
+ <option value="mixed-first">Conflicting draft ID first</option>
+ <option value="duplicate">Two identical entries</option>
+@@ -130,14 +132,16 @@
+   const plan=practice(data.get('root'))
+   const order=data.get('history')
+   const mixed=order==='mixed-first' || order==='mixed-last'
+-  if(mixed){
++  const extra=order==='extra-first' || order==='extra-last'
++  if(mixed || extra){
+     const rows=plan.candidate.history
+     const copy=structuredClone(rows.at(-1))
+     copy.operation='other-id'
+-    if(order==='mixed-first') rows.unshift(copy)
++    if(extra) copy.proposal.operation=copy.operation
++    if(order.endsWith('-first')) rows.unshift(copy)
+     else rows.push(copy)
+   }
+-  const snapshot=sample(plan,mixed?'single':order,data.has('change'))
++  const snapshot=sample(plan,(mixed || extra)?'single':order,data.has('change'))
+   result.hidden=false
+   showResult(result,describe(plan,snapshot))
+   rememberCheck()
