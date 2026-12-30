@@ -1,0 +1,8 @@
+/* Keep the draft and the focused receipt together on short screens. */
+@media (max-height: 25rem) {
+  aside,section{padding-block:.25rem;margin-top:.5rem}
+  aside{display:flex;flex-wrap:wrap;gap:0 .65rem}
+  aside p,section p,section h2{margin-block:0}
+  section{scroll-margin-block:8px}
+  button{scroll-margin-block:8px}
+}
