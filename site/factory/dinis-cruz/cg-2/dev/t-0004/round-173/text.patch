@@ -1,0 +1,65 @@
+--- a/index.html
++++ b/index.html
+@@ -60,17 +60,24 @@
+ let lastHeight = innerHeight
+ let lastWidth = innerWidth
+ let wasLandscape = innerWidth > innerHeight
++let panelHeight
++let formHeight
++function reflowed() {
++  return panel.offsetHeight !== panelHeight || form.offsetHeight !== formHeight
++}
+ let anchor
+ let reading = false
+ let frame
+ function rememberCheck() {
++  panelHeight = panel.offsetHeight
++  formHeight = form.offsetHeight
+   anchor = scrollY
+   reading = false
+ }
+ // Ignore browser scroll adjustments during a resize. Between resizes the
+ // reader can scroll away and return to the last position or check again.
+ window.addEventListener('scroll', () => {
+-  if (document.activeElement === panel && innerWidth === lastWidth && innerHeight === lastHeight && !frame)
++  if (document.activeElement === panel && innerWidth === lastWidth && innerHeight === lastHeight && !frame && !reflowed())
+     reading = Math.abs(scrollY - anchor) > 1
+ }, {passive:true})
+ function placeCheck() {
+@@ -86,7 +93,7 @@
+   const {top,bottom} = panel.getBoundingClientRect()
+   // More space can switch styles or wrap text onto extra lines. Use the
+   // measured bounds in both directions. Keep a deliberate reading position.
+-  if (!turned && (reading || (sameWidth && scrollY < anchor - 1))) return
++  if (!turned && (reading || (sameWidth && !reflowed() && scrollY < anchor - 1))) return
+   const start = reason.getBoundingClientRect().top
+   const space = height - 16
+   const first = bottom - start <= space ? start : top
+@@ -95,14 +102,24 @@
+   if (delta) window.scrollBy({top:delta,behavior:'instant'})
+   rememberCheck()
+ }
+-window.addEventListener('resize', () => {
+-  cancelAnimationFrame(frame)
++function scheduleCheck() {
++  if (frame) return
+   frame = requestAnimationFrame(placeCheck)
+-})
++}
++window.addEventListener('resize', scheduleCheck)
+ import {practice,sample} from './practice.mjs'
+ import {describe,showResult} from './result.mjs'
+ const form=document.querySelector('form')
+ const result=document.querySelector('section')
++// A font or line-wrap change may move the decision without resizing the window.
++// The submit handler records the initial sizes before the observer runs.
++if (typeof ResizeObserver === 'function') {
++  const observer = new ResizeObserver(() => {
++    if (!panel.hidden && document.activeElement === panel && reflowed()) scheduleCheck()
++  })
++  observer.observe(panel, {box:'border-box'})
++  observer.observe(form, {box:'border-box'})
++}
+ document.querySelector('#draft').textContent=practice('crm').candidate.history.at(-1).proposal.reason
+ form.addEventListener('input',()=>{result.hidden=true;result.removeAttribute("aria-label");result.replaceChildren()})
+ form.addEventListener('submit',event=>{
