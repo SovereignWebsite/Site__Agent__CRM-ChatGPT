@@ -1,0 +1,91 @@
+--- a/plan.mjs
++++ b/plan.mjs
+@@ -49,5 +49,7 @@
+   const files = {...snapshot.files,[review.path]:JSON.stringify(candidate,null,2)+'\n'}
+   if (taskCoverage(crm,{...snapshot,files}).state !== 'complete')
+     return {state:'Invalid result'}
+-  return {state:'Prepared on copy',expected,candidate,reviewedStep:review.proposal.next_step}
++  return {state:'Prepared on copy',expected,candidate,
++    reviewedAssignment:{owner:review.proposal.owner,ownerId:task.owner_id ?? null},
++    reviewedStep:review.proposal.next_step}
+ }
+--- a/practice.mjs
++++ b/practice.mjs
+@@ -11,7 +11,9 @@
+     recordRevision:'v1',recordText:JSON.stringify(task,null,2)+'\n',owner:task.owner}
+   const candidate = {...task,stage:proposal.stage,next_step:proposal.next_step,
+     updated_at:at,history:[entry]}
+-  return {state:'Prepared on copy',expected,candidate,reviewedStep:proposal.next_step}
++  return {state:'Prepared on copy',expected,candidate,
++    reviewedAssignment:{owner:proposal.owner,ownerId:task.owner_id ?? null},
++    reviewedStep:proposal.next_step}
+ }
+ 
+ export function sample(prepared,history,change) {
+--- a/readback.mjs
++++ b/readback.mjs
+@@ -6,6 +6,17 @@
+   return typeof reviewedStep === 'string' && reviewedStep.trim() &&
+     candidate.next_step === reviewedStep && proposal?.next_step === reviewedStep
+     ? reviewedStep : null
++}
++
++// The original owner acts on the reviewed task. The destination can
++// differ only when the host independently reviewed that assignment.
++function assignmentAgrees({expected,candidate,reviewedAssignment},entry) {
++  const target = reviewedAssignment?.owner
++  const person = reviewedAssignment?.ownerId
++  const present = value => typeof value === 'string' && value.trim().length > 0
++  return present(expected.owner) && present(target) && entry.by === expected.owner &&
++    candidate.owner === target && entry.owner === target && entry.proposal?.owner === target &&
++    (person === null || present(person)) && (candidate.owner_id ?? null) === person
+ }
+ 
+ // Host-private inputs from round 166 and a separate, fresh task read.
+@@ -40,6 +51,7 @@
+       JSON.stringify(candidate.history.slice(0,-1)) !== JSON.stringify(prior))
+     return 'Review draft history'
+ 
++  if (!assignmentAgrees(prepared,entry)) return 'Review assignment'
+   if (agreedStep(prepared) === null) return 'Review next step'
+   if (!Array.isArray(task.history)) return ambiguous
+   const matches = task.history.filter(mentions(op))
+--- a/result.mjs
++++ b/result.mjs
+@@ -17,7 +17,7 @@
+   if (state === 'Unverified') return {state}
+   const {candidate,expected} = prepared
+   const task = JSON.parse(pulled.recordText)
+-  if (state === 'Review draft history' || state === 'Review next step') return {
++  if (['Review draft history','Review next step','Review assignment'].includes(state)) return {
+     state, path:expected.path, owner:expected.owner,
+     evidenceChanged:!same(candidate.x_evidence,task.x_evidence)
+   }
+@@ -27,7 +27,10 @@
+   const evidenceChanged = !same(candidate.x_evidence,task.x_evidence)
+   const count = operation === null ? {ambiguousOperation:true} : {entries}
+   const next = agreedStep(prepared)
+-  return {state,...count,evidenceChanged,path:expected.path,
++  const target = prepared.reviewedAssignment?.owner
++  const transfer = state === 'Recorded in this copy' && target !== expected.owner
++    ? {assignedTo:target} : {}
++  return {state,...transfer,...count,evidenceChanged,path:expected.path,
+     owner:expected.owner,...(next === null ? {} : {next})}
+ }
+ 
+@@ -37,6 +40,7 @@
+   const parts = [state]
+   if (path) {
+     if (state === 'Review draft history') parts.push('Expected one new entry and no edits to earlier history')
++    else if (state === 'Review assignment') parts.push('Check who approved the change and who should own the task')
+     else if (state === 'Review next step') parts.push('Check the task and proposal against the reviewed wording')
+     else if (ambiguousOperation) parts.push('Check the draft operation ID')
+     else if (state === 'Review history') parts.push(entries === null ? 'History unavailable'
+@@ -44,6 +48,7 @@
+     if (evidenceChanged) parts.push(state === 'Review history'
+       ? 'Evidence changed too' : 'Evidence changed')
+     parts.push('Source · '+path,'Reviewed owner · '+owner)
++    if (result.assignedTo) parts.push('Assigned to · '+result.assignedTo)
+     if (next !== undefined) parts.push('Proposed next step · '+next)
+   }
+   if (state !== 'Recorded in this copy') parts.push('Keep the draft and check the source before retrying.')
