@@ -1,0 +1,50 @@
+--- a/index.html
++++ b/index.html
+@@ -63,16 +63,23 @@
+ }
+ for(const select of document.querySelectorAll('select')) select.onchange=reset
+ 
+-function status(title,detail){
++function status(title,...lines){
+   const result=el('result')
+-  const h=document.createElement('h2'),p=document.createElement('p')
+-  h.textContent=title
+-  p.textContent=detail
+-  result.replaceChildren(h,p)
+-  result.setAttribute('aria-label',title+'. '+detail)
++  const parts=[title,...lines]
++  result.replaceChildren(...parts.map((text,i)=>{
++    const node=document.createElement(i?'p':'h2')
++    node.textContent=text
++    return node
++  }))
++  result.setAttribute('aria-label',parts.join('. '))
+   result.hidden=false
+   result.tabIndex=-1
+   result.focus()
++}
++function pendingStatus(title,detail){
++  // Identify the review even when no task could be read.
++  status(title,'Reviewed task · '+host.origin.path,detail,
++    'Changing an option discards this copy.')
+ }
+ prepare.onclick=async()=>{
+   if(saved?.files) return
+@@ -109,7 +116,7 @@
+   // Keep the one pending copy until the read or a deliberate scenario change.
+   prepare.disabled=true
+   el('read').hidden=false
+-  status(saved.state,'Check the simulated read before preparing again. Changing an option discards this copy.')
++  pendingStatus(saved.state,'Check the simulated read before preparing again.')
+ }
+ el('read').onclick=async()=>{
+   const run=generation
+@@ -142,7 +149,7 @@
+     const detail=result.state==='empty'?'The listing returned 0 tasks.':
+       result.state==='incomplete'?'Task total unavailable. A record could not be read.':
+       'The source could not be verified.'
+-    return status('Copy unverified',detail+' Retry reads the copy without saving again.')
++    return pendingStatus('Copy unverified',detail+' Retry reads the copy without saving again.')
+   }
+   button.hidden=true
+   saved=null
