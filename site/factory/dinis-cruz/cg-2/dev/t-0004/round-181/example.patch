@@ -1,0 +1,36 @@
+--- a/index.html
++++ b/index.html
+@@ -57,6 +57,10 @@
+ <option value="owner-all">Change all draft owners without review</option>
+ <option value="owner-transfer">Simulate a reviewed reassignment</option>
+ <option value="owner-read">Change only the fresh read owner</option>
++<option value="stage-task">Change only the draft task to done</option>
++<option value="stage-all">Change all draft stages without review</option>
++<option value="stage-done">Simulate a reviewed completion</option>
++<option value="stage-read">Change only the fresh read to done</option>
+ <option value="single">One matching entry</option>
+ </select></label>
+ <label><input type="checkbox" name="change" checked> Evidence changed from r2 to r3</label>
+@@ -162,11 +166,20 @@
+     // Synthetic host input only. No write or assignment control in the adapter.
+     if(order==='owner-transfer') plan.reviewedAssignment={owner:'Dev',ownerId:null}
+   }
+-  const one=mixed || extra || order.startsWith('step-') || order.startsWith('owner-')
++  if(['stage-task','stage-all','stage-done'].includes(order)){
++    plan.candidate.stage='done'
++    if(order!=='stage-task'){
++      const entry=plan.candidate.history.at(-1)
++      entry.stage=entry.proposal.stage='done'
++    }
++    if(order==='stage-done') plan.reviewedDecision={...plan.reviewedDecision,stage:'done'}
++  }
++  const one=order.startsWith('stage-') || mixed || extra || order.startsWith('step-') || order.startsWith('owner-')
+   const snapshot=sample(plan,one?'single':order,data.has('change'))
+-  if(order==='step-read' || order==='owner-read'){
++  if(order==='step-read' || order==='owner-read' || order==='stage-read'){
+     const task=JSON.parse(snapshot.recordText)
+     if(order==='owner-read') task.owner='Dev'
++    else if(order==='stage-read') task.stage='done'
+     else task.next_step=wording
+     snapshot.recordText=JSON.stringify(task,null,2)+'\n'
+   }

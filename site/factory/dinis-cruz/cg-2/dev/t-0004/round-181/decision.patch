@@ -1,0 +1,112 @@
+--- a/plan.mjs
++++ b/plan.mjs
+@@ -49,7 +49,9 @@
+   const files = {...snapshot.files,[review.path]:JSON.stringify(candidate,null,2)+'\n'}
+   if (taskCoverage(crm,{...snapshot,files}).state !== 'complete')
+     return {state:'Invalid result'}
++  const {stage,operation,reason,requester} = review.proposal
+   return {state:'Prepared on copy',expected,candidate,
++    reviewedDecision:{stage,operation,reason,requester,at:now},
+     reviewedAssignment:{owner:review.proposal.owner,ownerId:task.owner_id ?? null},
+     reviewedStep:review.proposal.next_step}
+ }
+--- a/practice.mjs
++++ b/practice.mjs
+@@ -11,7 +11,9 @@
+     recordRevision:'v1',recordText:JSON.stringify(task,null,2)+'\n',owner:task.owner}
+   const candidate = {...task,stage:proposal.stage,next_step:proposal.next_step,
+     updated_at:at,history:[entry]}
++  const {stage,operation,reason,requester} = proposal
+   return {state:'Prepared on copy',expected,candidate,
++    reviewedDecision:{stage,operation,reason,requester,at:at},
+     reviewedAssignment:{owner:proposal.owner,ownerId:task.owner_id ?? null},
+     reviewedStep:proposal.next_step}
+ }
+--- a/readback.mjs
++++ b/readback.mjs
+@@ -17,6 +17,39 @@
+   return present(expected.owner) && present(target) && entry.by === expected.owner &&
+     candidate.owner === target && entry.owner === target && entry.proposal?.owner === target &&
+     (person === null || present(person)) && (candidate.owner_id ?? null) === person
++}
++
++// Compare portable JSON values independent of object property order.
++export function same(a,b) {
++  if (a === b) return true
++  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' ||
++      Array.isArray(a) !== Array.isArray(b)) return false
++  const keys = Object.keys(a)
++  return keys.length === Object.keys(b).length &&
++    keys.every(k => Object.hasOwn(b,k) && same(a[k],b[k]))
++}
++
++// Rebuild the permitted change from the host's review and original record.
++// Neither the draft nor the separate read supplies the intended stage.
++function decisionIssue(prepared,base,entry) {
++  const {candidate,reviewedDecision:decision,reviewedAssignment,reviewedStep} = prepared
++  const stage = decision?.stage
++  if (!['asked','accepted','working','waiting','done','parked'].includes(stage) ||
++      [candidate.stage,entry.stage,entry.proposal.stage].some(value => value !== stage))
++    return 'Review stage'
++
++  const {at,operation,reason,requester} = decision
++  if (![operation,reason,requester,at].every(s => typeof s === 'string' && s.trim()) ||
++      !(Date.parse(at) > Date.parse(base.updated_at))) return 'Review decision'
++  const {owner,ownerId} = reviewedAssignment
++  const proposal = {schema:'crm.change-proposal/1',id:base.id,base:base.updated_at,
++    owner,requester,stage,next_step:reviewedStep,reason,operation}
++  const appended = {at,by:base.owner,operation,stage,owner,proposal}
++  const expected = {...base,owner,stage,next_step:reviewedStep,updated_at:at,
++    history:[...(base.history ?? []),appended]}
++  if (ownerId !== null) expected.owner_id = ownerId
++  else if (base.owner_id != null) delete expected.owner_id
++  return same(candidate,expected) ? null : 'Review decision'
+ }
+ 
+ // Host-private inputs from round 166 and a separate, fresh task read.
+@@ -53,6 +86,8 @@
+ 
+   if (!assignmentAgrees(prepared,entry)) return 'Review assignment'
+   if (agreedStep(prepared) === null) return 'Review next step'
++  const issue = decisionIssue(prepared,base,entry)
++  if (issue) return issue
+   if (!Array.isArray(task.history)) return ambiguous
+   const matches = task.history.filter(mentions(op))
+   if (matches.length > 1 || (matches.length === 1 &&
+--- a/result.mjs
++++ b/result.mjs
+@@ -1,23 +1,14 @@
+ import {mentions,preparedOperation} from './operation.mjs'
+-import {readback,agreedStep} from './readback.mjs'
++import {readback,agreedStep,same} from './readback.mjs'
+ 
+ // Preserve the receipt decision. Only compare evidence from the bound task.
+ // Compare JSON objects without treating property order as an evidence edit.
+-function same(a,b) {
+-  if (a === b) return true
+-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' ||
+-      Array.isArray(a) !== Array.isArray(b)) return false
+-  const keys = Object.keys(a)
+-  return keys.length === Object.keys(b).length &&
+-    keys.every(k => Object.hasOwn(b,k) && same(a[k],b[k]))
+-}
+-
+ export function describe(prepared,pulled) {
+   const state = readback(prepared,pulled)
+   if (state === 'Unverified') return {state}
+   const {candidate,expected} = prepared
+   const task = JSON.parse(pulled.recordText)
+-  if (['Review draft history','Review next step','Review assignment'].includes(state)) return {
++  if (['Review draft history','Review next step','Review assignment','Review stage','Review decision'].includes(state)) return {
+     state, path:expected.path, owner:expected.owner,
+     evidenceChanged:!same(candidate.x_evidence,task.x_evidence)
+   }
+@@ -40,6 +31,8 @@
+   const parts = [state]
+   if (path) {
+     if (state === 'Review draft history') parts.push('Expected one new entry and no edits to earlier history')
++    else if (state === 'Review stage') parts.push('Check the task, history and proposal against the reviewed stage')
++    else if (state === 'Review decision') parts.push('Compare the draft with the original task and reviewed change')
+     else if (state === 'Review assignment') parts.push('Check who approved the change and who should own the task')
+     else if (state === 'Review next step') parts.push('Check the task and proposal against the reviewed wording')
+     else if (ambiguousOperation) parts.push('Check the draft operation ID')
