@@ -1,0 +1,10 @@
+--- a/check.mjs
++++ b/check.mjs
+@@ -13,6 +13,7 @@
+         : changed ? 'Review changes' : 'Recorded in this copy'
+       const want = {state,entries,evidenceChanged:changed,path:prepared.expected.path,
+         owner:prepared.candidate.owner,next:prepared.candidate.next_step}
++      if (state === 'Recorded in this copy') want.recordedStage = 'waiting'
+       assert.deepEqual(describe(prepared,read),want)
+       assert.deepEqual(describe(prepared,read),want)
+       assert.deepEqual(read,original)

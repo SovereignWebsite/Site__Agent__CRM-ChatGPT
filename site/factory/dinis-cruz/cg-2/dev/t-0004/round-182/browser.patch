@@ -1,0 +1,82 @@
+--- a/browser.cjs
++++ b/browser.cjs
+@@ -3,7 +3,7 @@
+ const path=require('node:path')
+ const base=path.resolve(process.argv[2])
+ const origin='https://practice.invalid/'
+-const copies=['old-stage','round-168']
++const copies=['old-receipt','round-168']
+ const files=['index.html','practice.mjs','result.mjs','operation.mjs','readback.mjs']
+ const allowed=new Map(copies.flatMap(dir=>files.map(file=>
+   [origin+dir+'/'+file,path.join(base,dir,file)])))
+@@ -11,7 +11,7 @@
+ ;(async()=>{
+   const browser=await chromium.launch({executablePath:process.env.CHROMIUM})
+   const errors=[]
+-  let controls=0,warnings=0,others=0
++  let controls=0,named=0,withheld=0
+   try{
+     for(const hasTouch of [false,true]){
+       const page=await browser.newPage({hasTouch})
+@@ -24,13 +24,14 @@
+       })
+       const panel=page.locator('section'),button=page.locator('button')
+       for(const dir of copies){
+-        const prior=dir==='old-stage'
++        const prior=dir==='old-receipt'
+         await page.goto(origin+dir+'/index.html')
+-        for(const [width,height] of [[320,568],[1366,780]]){
++        for(const [width,height] of [[320,568],[568,320],[1366,780]]){
+           await page.setViewportSize({width,height})
+           for(const root of ['crm','board']) for(const changed of [false,true]){
+             await page.selectOption('[name=root]',root)
+             await page.locator('[name=change]').setChecked(changed)
++            let waiting
+             for(const mode of ['single','stage-task','stage-read','stage-all','stage-done']){
+               await page.selectOption('[name=history]',mode)
+               assert.ok(await panel.isHidden())
+@@ -40,10 +41,21 @@
+               else {await button.focus();await page.keyboard.press('Enter')}
+               await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>
+                 requestAnimationFrame(()=>requestAnimationFrame(()=>done())))))
+-              const conflict=!prior && ['stage-task','stage-all'].includes(mode)
++              const conflict= ['stage-task','stage-all'].includes(mode)
+               const state=conflict?'Review stage':changed || mode==='stage-read'?
+                 'Review changes':'Recorded in this copy'
+-              for(const text of [await panel.innerText(),await panel.getAttribute('aria-label')]){
++              const texts=[await panel.innerText(),await panel.getAttribute('aria-label')]
++              const success=state==='Recorded in this copy'
++              if(mode==='single') waiting=texts
++              if(mode==='stage-done'){
++                if(prior || changed) assert.deepEqual(texts,waiting)
++                else assert.deepEqual(texts.map(t=>t.replace('Stage · Done','Stage · Waiting')),waiting)
++              }
++              for(const text of texts){
++                const stage=mode==='stage-done'?'Done':'Waiting'
++                if(!prior && success) assert.ok(text.includes('Stage · '+stage),text)
++                else assert.doesNotMatch(text,/Stage ·|\b(?:Waiting|Done)\b/)
++                assert.equal(text.split('Stage · ').length,!prior && success?2:1)
+                 assert.ok(text.startsWith(state),text)
+                 assert.equal(text.includes('Recorded in this copy'),state==='Recorded in this copy')
+                 assert.equal(text.includes('Confirm both dates'),!conflict)
+@@ -62,8 +74,8 @@
+               await page.keyboard.press('Shift+Tab')
+               assert.ok(await button.evaluate(el=>el===document.activeElement))
+               if(prior) controls++
+-              else if(conflict) warnings++
+-              else others++
++              else if(success) named++
++              else withheld++
+             }
+           }
+         }
+@@ -71,7 +83,7 @@
+       await page.close()
+     }
+     assert.deepEqual(errors,[])
+-    assert.deepEqual([controls,warnings,others],[80,32,48])
+-    console.log('PASS',controls,'controls,',warnings,'stage warnings,',others,'clean preparations')
++    assert.deepEqual([controls,named,withheld],[120,24,96])
++    console.log('PASS',controls,'controls,',named,'named confirmations,',withheld,'warnings without a stage')
+   }finally{await browser.close()}
+ })().catch(e=>{console.error(e);process.exitCode=1})

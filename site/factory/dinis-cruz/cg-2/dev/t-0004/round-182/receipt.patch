@@ -1,0 +1,29 @@
+--- a/result.mjs
++++ b/result.mjs
+@@ -19,9 +19,12 @@
+   const count = operation === null ? {ambiguousOperation:true} : {entries}
+   const next = agreedStep(prepared)
+   const target = prepared.reviewedAssignment?.owner
+-  const transfer = state === 'Recorded in this copy' && target !== expected.owner
+-    ? {assignedTo:target} : {}
+-  return {state,...transfer,...count,evidenceChanged,path:expected.path,
++  // Only an exact verified read can supply the recorded stage and destination.
++  const confirmed = state === 'Recorded in this copy' ? {
++    recordedStage:task.stage,
++    ...(target === expected.owner ? {} : {assignedTo:target})
++  } : {}
++  return {state,...confirmed,...count,evidenceChanged,path:expected.path,
+     owner:expected.owner,...(next === null ? {} : {next})}
+ }
+ 
+@@ -29,6 +32,10 @@
+ export function showResult(region,result) {
+   const {state,entries,ambiguousOperation,evidenceChanged,path,owner,next} = result
+   const parts = [state]
++  if (state === 'Recorded in this copy' && result.recordedStage) {
++    const stage = result.recordedStage
++    parts.push('Stage · '+stage[0].toUpperCase()+stage.slice(1))
++  }
+   if (path) {
+     if (state === 'Review draft history') parts.push('Expected one new entry and no edits to earlier history')
+     else if (state === 'Review stage') parts.push('Check the task, history and proposal against the reviewed stage')
