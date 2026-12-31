@@ -1,0 +1,25 @@
+--- a/index.html
++++ b/index.html
+@@ -95,6 +95,22 @@
+     panel.scrollIntoView({block:'start'})
+   else button.scrollIntoView({block:'nearest'})
+ }
++// A turn changes the available width. Ignore height-only changes such as
++// browser chrome appearing while the reader scrolls through a long receipt.
++let lastWidth=window.innerWidth
++window.addEventListener('resize',()=>{
++  if(window.innerWidth===lastWidth) return
++  lastWidth=window.innerWidth
++  const panel=el('result'),button=el('read')
++  if(panel.hidden || button.hidden) return
++  if(document.activeElement===panel) revealAction()
++  else if(document.activeElement===button){
++    const box=button.getBoundingClientRect(),style=getComputedStyle(button)
++    const ring=parseFloat(style.outlineWidth)+parseFloat(style.outlineOffset)
++    if(box.top<ring || box.bottom+ring>document.documentElement.clientHeight)
++      button.scrollIntoView({block:'nearest'})
++  }
++})
+ function pendingStatus(title,detail){
+   // Identify the review even when no task could be read.
+   status(title,'Reviewed task · '+host.origin.path,detail,
