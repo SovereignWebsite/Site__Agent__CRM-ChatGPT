@@ -1,0 +1,89 @@
+--- a/readback.mjs
++++ b/readback.mjs
+@@ -1,4 +1,13 @@
+ import {mentions,preparedOperation} from './operation.mjs'
++// Keep the reviewed wording separate from the mutable task and history.
++// Compare exact strings. Trimming is only a check for empty wording.
++export function agreedStep({candidate,reviewedStep}) {
++  const proposal = candidate.history.at(-1)?.proposal
++  return typeof reviewedStep === 'string' && reviewedStep.trim() &&
++    candidate.next_step === reviewedStep && proposal?.next_step === reviewedStep
++    ? reviewedStep : null
++}
++
+ // Host-private inputs from round 166 and a separate, fresh task read.
+ // The result is display-only. No state authorises retry or another write.
+ export function readback(prepared, pulled) {
+@@ -31,6 +40,7 @@
+       JSON.stringify(candidate.history.slice(0,-1)) !== JSON.stringify(prior))
+     return 'Review draft history'
+ 
++  if (agreedStep(prepared) === null) return 'Review next step'
+   if (!Array.isArray(task.history)) return ambiguous
+   const matches = task.history.filter(mentions(op))
+   if (matches.length > 1 || (matches.length === 1 &&
+--- a/result.mjs
++++ b/result.mjs
+@@ -1,5 +1,5 @@
+ import {mentions,preparedOperation} from './operation.mjs'
+-import {readback} from './readback.mjs'
++import {readback,agreedStep} from './readback.mjs'
+ 
+ // Preserve the receipt decision. Only compare evidence from the bound task.
+ // Compare JSON objects without treating property order as an evidence edit.
+@@ -17,7 +17,7 @@
+   if (state === 'Unverified') return {state}
+   const {candidate,expected} = prepared
+   const task = JSON.parse(pulled.recordText)
+-  if (state === 'Review draft history') return {
++  if (state === 'Review draft history' || state === 'Review next step') return {
+     state, path:expected.path, owner:expected.owner,
+     evidenceChanged:!same(candidate.x_evidence,task.x_evidence)
+   }
+@@ -26,8 +26,9 @@
+     ? task.history.filter(mentions(operation)).length : null
+   const evidenceChanged = !same(candidate.x_evidence,task.x_evidence)
+   const count = operation === null ? {ambiguousOperation:true} : {entries}
++  const next = agreedStep(prepared)
+   return {state,...count,evidenceChanged,path:expected.path,
+-    owner:candidate.owner,next:candidate.next_step}
++    owner:expected.owner,...(next === null ? {} : {next})}
+ }
+ 
+ // Render into a dedicated result region after an explicit check. Never edit the draft.
+@@ -36,13 +37,14 @@
+   const parts = [state]
+   if (path) {
+     if (state === 'Review draft history') parts.push('Expected one new entry and no edits to earlier history')
++    else if (state === 'Review next step') parts.push('Check the task and proposal against the reviewed wording')
+     else if (ambiguousOperation) parts.push('Check the draft operation ID')
+     else if (state === 'Review history') parts.push(entries === null ? 'History unavailable'
+       : entries + (entries === 1 ? ' entry' : ' entries') + ' for this operation')
+     if (evidenceChanged) parts.push(state === 'Review history'
+       ? 'Evidence changed too' : 'Evidence changed')
+     parts.push('Source · '+path,'Reviewed owner · '+owner)
+-    if (state !== 'Review draft history') parts.push('Proposed next step · '+next)
++    if (next !== undefined) parts.push('Proposed next step · '+next)
+   }
+   if (state !== 'Recorded in this copy') parts.push('Keep the draft and check the source before retrying.')
+   region.replaceChildren(...parts.map((text,i) => {
+--- a/practice.mjs
++++ b/practice.mjs
+@@ -11,7 +11,7 @@
+     recordRevision:'v1',recordText:JSON.stringify(task,null,2)+'\n',owner:task.owner}
+   const candidate = {...task,stage:proposal.stage,next_step:proposal.next_step,
+     updated_at:at,history:[entry]}
+-  return {state:'Prepared on copy',expected,candidate}
++  return {state:'Prepared on copy',expected,candidate,reviewedStep:proposal.next_step}
+ }
+ 
+ export function sample(prepared,history,change) {
+--- a/plan.mjs
++++ b/plan.mjs
+@@ -49,5 +49,5 @@
+   const files = {...snapshot.files,[review.path]:JSON.stringify(candidate,null,2)+'\n'}
+   if (taskCoverage(crm,{...snapshot,files}).state !== 'complete')
+     return {state:'Invalid result'}
+-  return {state:'Prepared on copy',expected,candidate}
++  return {state:'Prepared on copy',expected,candidate,reviewedStep:review.proposal.next_step}
+ }

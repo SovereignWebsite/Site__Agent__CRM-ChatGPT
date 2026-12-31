@@ -1,0 +1,32 @@
+--- a/index.html
++++ b/index.html
+@@ -49,6 +49,10 @@
+ <option value="duplicate">Two identical entries</option>
+ <option value="replace">One conflicting entry</option>
+ <option value="missing">History unavailable</option>
++<option value="step-task">Changed next step in draft task</option>
++<option value="step-proposal">Changed next step in draft proposal</option>
++<option value="step-both">Changed next step in both draft fields</option>
++<option value="step-read">Changed next step only in fresh read</option>
+ <option value="single">One matching entry</option>
+ </select></label>
+ <label><input type="checkbox" name="change" checked> Evidence changed from r2 to r3</label>
+@@ -141,7 +145,17 @@
+     if(order.endsWith('-first')) rows.unshift(copy)
+     else rows.push(copy)
+   }
+-  const snapshot=sample(plan,(mixed || extra)?'single':order,data.has('change'))
++  const wording='Wait for a reply'
++  if(order==='step-task' || order==='step-both') plan.candidate.next_step=wording
++  if(order==='step-proposal' || order==='step-both')
++    plan.candidate.history.at(-1).proposal.next_step=wording
++  const one=mixed || extra || order.startsWith('step-')
++  const snapshot=sample(plan,one?'single':order,data.has('change'))
++  if(order==='step-read'){
++    const task=JSON.parse(snapshot.recordText)
++    task.next_step=wording
++    snapshot.recordText=JSON.stringify(task,null,2)+'\n'
++  }
+   result.hidden=false
+   showResult(result,describe(plan,snapshot))
+   rememberCheck()
