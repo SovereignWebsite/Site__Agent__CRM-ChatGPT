@@ -1,0 +1,45 @@
+--- a/index.html
++++ b/index.html
+@@ -11,7 +11,11 @@
+ button{background:#095452;color:white;font-weight:650;margin:.35rem 0}
+ section,article{padding:.8rem;background:white;border-left:4px solid #095452;margin:.8rem 0;overflow-wrap:anywhere}
+ section{border-color:#9a5100}
+-button{scroll-margin-block:8px}
++button,#result{scroll-margin-block:8px}
++@media(max-height:375px){
++  #result{padding:.25rem}
++  #result :is(h2,p){margin:.1rem 0}
++}
+ button:disabled{background:#e3e9e9;color:#40555b;border-style:dashed;cursor:not-allowed}
+ :focus-visible{outline:3px solid #185bc0;outline-offset:2px}
+ </style>
+@@ -81,10 +85,21 @@
+   result.tabIndex=-1
+   result.focus()
+ }
++// Keep focus on the message. Never scroll past its start to reveal an action.
++function revealAction(){
++  const panel=el('result'),button=el('read')
++  const top=panel.getBoundingClientRect().top
++  const end=button.getBoundingClientRect().bottom
++  const margin=parseFloat(getComputedStyle(button).scrollMarginBlockEnd)
++  if(top<margin || end-top+2*margin>document.documentElement.clientHeight)
++    panel.scrollIntoView({block:'start'})
++  else button.scrollIntoView({block:'nearest'})
++}
+ function pendingStatus(title,detail){
+   // Identify the review even when no task could be read.
+   status(title,'Reviewed task · '+host.origin.path,detail,
+     'Changing an option discards this copy.')
++  revealAction()
+ }
+ prepare.onclick=async()=>{
+   if(saved?.files) return
+@@ -172,6 +187,7 @@
+     prepare.disabled=false
+   }
+   showResult(el('result'),{...result.report,taskTotal:result.total,layout:result.layout})
++  if(recheck) revealAction()
+ }
+ reset()
+ </script>
