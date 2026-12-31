@@ -1,0 +1,103 @@
+--- a/index.html
++++ b/index.html
+@@ -11,6 +11,8 @@
+ button{background:#095452;color:white;font-weight:650;margin:.35rem 0}
+ section,article{padding:.8rem;background:white;border-left:4px solid #095452;margin:.8rem 0;overflow-wrap:anywhere}
+ section{border-color:#9a5100}
++button{scroll-margin-block:8px}
++button:disabled{background:#e3e9e9;color:#40555b;border-style:dashed;cursor:not-allowed}
+ :focus-visible{outline:3px solid #185bc0;outline-offset:2px}
+ </style>
+ <main>
+@@ -24,6 +26,10 @@
+ <option value="missing">Neighbour fails to load</option>
+ <option value="stale">Evidence changes before save</option>
+ <option value="later">Evidence changes after save</option>
++<option value="one">Neighbour read fails once after save</option>
++<option value="both">Both task reads fail once after save</option>
++<option value="empty">First listing after save is empty</option>
++<option value="revised">Evidence changes before retry</option>
+ </select></label>
+ <button id="prepare" disabled>Prepare review</button>
+ <article id="review" aria-labelledby="title" hidden>
+@@ -35,15 +41,19 @@
+ <button id="read" hidden>Check simulated read</button>
+ </main>
+ <script type="module">
++import {verifyRead} from './verify-read.mjs'
+ import {reviewCopy} from './review-copy.mjs'
+ import {example,encode} from './example.mjs'
+ import {showResult} from './result.mjs'
+ 
+ const el=id=>document.getElementById(id)
+-let generation=0,host,review,saved
++let attempts=0,generation=0,host,review,saved
+ const prepare=el('prepare')
+ function reset(){
+   generation++
++  attempts=0
++  el('read').disabled=false
++  el('read').textContent='Check simulated read'
+   host=review=saved=null
+   el('review').hidden=el('result').hidden=el('read').hidden=true
+   el('summary').textContent=''
+@@ -101,15 +111,43 @@
+   el('read').hidden=false
+   status(saved.state,'Check the simulated read before preparing again. Changing an option discards this copy.')
+ }
+-el('read').onclick=()=>{
++el('read').onclick=async()=>{
++  const run=generation
++  const button=el('read')
++  if(button.disabled || !saved?.files) return
++  button.disabled=true
++  const mode=el('change').value
+   const {datasetId,path}=host.current
+-  let recordText=saved.files[path]
+-  if(el('change').value==='later') recordText=recordText.replace('r2','r3')
+-  const report=saved.check({datasetId,path,recordRevision:'v2',recordText})
+-  el('read').hidden=true
++  const {files,check}=saved
++  const first=attempts++===0
++  // A new listing and fresh reads on every attempt. No writer or planner.
++  const vfs={
++    async list(){
++      if(first && mode==='empty') return []
++      return Object.keys(files).map(path=>({path}))
++    },
++    async readText(name){
++      if(first && name.includes('/tasks/') &&
++         (mode==='both' || (mode==='one' && name!==path) || (mode==='revised' && name===path)))
++        throw new Error('Simulated read failure')
++      return name===path && (mode==='later' || mode==='revised')
++        ? files[name].replace('r2','r3') : files[name]
++    }
++  }
++  const result=await verifyRead(vfs,{datasetId,path,recordRevision:'v2'},check)
++  if(run!==generation) return
++  button.disabled=false
++  if(result.state!=='checked'){
++    button.textContent='Retry read only'
++    const detail=result.state==='empty'?'The listing returned 0 tasks.':
++      result.state==='incomplete'?'Task total unavailable. A record could not be read.':
++      'The source could not be verified.'
++    return status('Copy unverified',detail+' Retry reads the copy without saving again.')
++  }
++  button.hidden=true
+   saved=null
+   prepare.disabled=false
+-  showResult(el('result'),report)
++  showResult(el('result'),{...result.report,taskTotal:result.total})
+ }
+ reset()
+ </script>
+--- a/result.mjs
++++ b/result.mjs
+@@ -47,6 +47,7 @@
+       : entries + (entries === 1 ? ' entry' : ' entries') + ' for this operation')
+     if (evidenceChanged) parts.push(state === 'Review history'
+       ? 'Evidence changed too' : 'Evidence changed')
++    if(Number.isInteger(result.taskTotal)) parts.push('Task files read · '+result.taskTotal)
+     parts.push('Source · '+path,'Reviewed owner · '+owner)
+     if (result.assignedTo) parts.push('Assigned to · '+result.assignedTo)
+     if (next !== undefined) parts.push('Proposed next step · '+next)

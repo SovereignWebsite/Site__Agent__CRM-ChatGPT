@@ -1,0 +1,65 @@
+--- a/browser.cjs
++++ b/browser.cjs
+@@ -2,9 +2,9 @@
+ const assert=require('node:assert/strict')
+ const path=require('node:path')
+ const origin='https://practice.invalid/'
+-const files=['index.html',...['review-copy','fixture','example','result','plan','readback',
++const files=['index.html',...['verify-read','reader','review-copy','fixture','example','result','plan','readback',
+   'practice','operation','adapter','board','crm','review','title-preview'].map(name=>name+'.mjs')]
+-const allowed=new Map(files.map(name=>[origin+name,path.resolve(process.argv[2],'round-184',name)]))
++const allowed=new Map(files.map(name=>[origin+name,path.resolve(process.argv[2],'round-185',name)]))
+ ;(async()=>{
+   const browser=await chromium.launch({executablePath:process.env.CHROMIUM})
+   const errors=[]
+@@ -38,7 +38,7 @@
+       for(const root of ['crm','board']) for(const stage of ['Waiting','Done']){
+         await page.selectOption('#root',root)
+         await page.selectOption('#stage',stage.toLowerCase())
+-        for(const mode of ['clean','edit','missing','stale','later']){
++        for(const mode of ['one','both','empty','revised','clean','edit','missing','stale','later']){
+           await page.selectOption('#change',mode)
+           assert.ok(await panel.isHidden())
+           assert.equal(await panel.getAttribute('aria-label'),null)
+@@ -49,7 +49,31 @@
+           assert.ok(summary.includes('Working → '+stage) && summary.includes(root+'/tasks/t-0042.json'))
+           await activate('save')
+           assert.ok(await page.locator('#save').isHidden())
+-          if(['clean','later'].includes(mode)){
++          if(['one','both','empty','revised'].includes(mode)){
++            await expectPanel('Pending verification')
++            await activate('read')
++            await expectPanel('Copy unverified')
++            for(const text of [await panel.innerText(),await panel.getAttribute('aria-label')]){
++              assert.equal(text.includes('Task total unavailable'),mode!=='empty')
++              assert.equal(text.includes('0 tasks'),mode==='empty')
++              assert.doesNotMatch(text,/Task files read|Recorded in this copy/)
++            }
++            assert.ok(await page.isDisabled('#prepare') && await page.isHidden('#save'))
++            assert.equal(await page.innerText('#read'),'Retry read only')
++            if(hasTouch) await activate('read')
++            else{
++              await page.keyboard.press('Tab')
++              assert.equal(await page.evaluate(()=>document.activeElement.id),'read')
++              await page.keyboard.press('Enter')
++            }
++            if(mode==='revised') await expectPanel('Review changes')
++            else await expectPanel('Recorded in this copy',stage)
++            for(const text of [await panel.innerText(),await panel.getAttribute('aria-label')]){
++              assert.ok(text.includes('Task files read · 2'),text)
++              assert.equal(text.includes('Evidence changed'),mode==='revised')
++              assert.doesNotMatch(text,/unavailable|0 tasks|Copy unverified/)
++            }
++          }else if(['clean','later'].includes(mode)){
+             await expectPanel('Pending verification')
+             const prepare=page.locator('#prepare')
+             assert.ok(await prepare.isDisabled())
+@@ -92,7 +116,7 @@
+       await page.close()
+     }
+     assert.deepEqual(errors,[])
+-    assert.equal(count,60)
++    assert.equal(count,108)
+     console.log('PASS',count,'browser flows and 9 deliberate resets')
+   }finally{await browser.close()}
+ })().catch(e=>{console.error(e);process.exitCode=1})
