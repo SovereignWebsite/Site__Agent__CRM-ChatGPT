@@ -1,0 +1,31 @@
+--- a/index.html
++++ b/index.html
+@@ -65,6 +65,7 @@
+   result.focus()
+ }
+ prepare.onclick=async()=>{
++  if(saved?.files) return
+   reset()
+   const run=generation
+   prepare.disabled=true
+@@ -95,8 +96,10 @@
+   saved=review.saveCopy(host,draft)
+   el('review').hidden=true
+   if(!saved.files) return status(saved.state,'Nothing copied. Check the source and prepare again.')
++  // Keep the one pending copy until the read or a deliberate scenario change.
++  prepare.disabled=true
+   el('read').hidden=false
+-  status(saved.state,'The copy is ready. Check a simulated read before relying on it.')
++  status(saved.state,'Check the simulated read before preparing again. Changing an option discards this copy.')
+ }
+ el('read').onclick=()=>{
+   const {datasetId,path}=host.current
+@@ -104,6 +107,8 @@
+   if(el('change').value==='later') recordText=recordText.replace('r2','r3')
+   const report=saved.check({datasetId,path,recordRevision:'v2',recordText})
+   el('read').hidden=true
++  saved=null
++  prepare.disabled=false
+   showResult(el('result'),report)
+ }
+ reset()
