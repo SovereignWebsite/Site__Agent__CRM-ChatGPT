@@ -1,0 +1,134 @@
+--- a/review-copy.mjs
++++ b/review-copy.mjs
+@@ -37,7 +37,8 @@
+     const files={...after.files,[expected.path]:preview}
+     // Preserve the reviewed inventory independently of the host and the copy.
+     const reviewedPaths=Object.freeze([...before.list])
+-    return {state:'Pending verification',files,reviewedPaths,check:read=>describe(prepared,read)}
++    const reviewedManifest=before.files['manifest.json']
++    return {state:'Pending verification',files,reviewedPaths,reviewedManifest,check:read=>describe(prepared,read)}
+   }
+   return {state:'Ready to compare',preview,saveCopy}
+ }
+--- a/verify-read.mjs
++++ b/verify-read.mjs
+@@ -2,9 +2,28 @@
+ import * as crm from './crm.mjs'
+ import {taskCoverage} from './title-preview.mjs'
+ 
++// An existing task retains its path even if the default folder changes.
++// Ask the main model for a new path using only the layout, never a task map.
++function newFolder(text){
++  if(typeof text!=='string') return null
++  let manifest
++  try { manifest=JSON.parse(text) } catch { return null }
++  if(!manifest || typeof manifest!=='object' || Array.isArray(manifest)) return null
++  if(Object.hasOwn(manifest,'layout') && !crm.boardLayout({manifest})) return null
++  const path=crm.taskPath({manifest},'t-0044')
++  return path.slice(0,path.lastIndexOf('/')+1)
++}
++
++export function compareLayout(reviewed,current){
++  if(current===undefined) return {state:'missing'}
++  const expected=newFolder(reviewed),folder=newFolder(current)
++  if(!expected || !folder) return {state:'unknown'}
++  return expected===folder ? {state:'matched',folder} : {state:'changed'}
++}
++
+ // Read-only check for a synthetic two-task copy. The caller supplies the
+ // observed identity and revision separately from the portable records.
+-export async function verifyRead(vfs,observed,check,reviewedPaths){
++export async function verifyRead(vfs,observed,check,reviewedPaths,reviewedManifest){
+   const {listAll,readSome}=reader({
+     async list(prefix){
+       const entries=await vfs.list(prefix)
+@@ -40,5 +59,6 @@
+     return {state:'listing-changed'}
+   const report=check({path,datasetId,recordRevision,recordText:files[path]})
+   if(report.state==='Unverified') return {state:'unverified'}
+-  return {state:'checked',total:list.length,report}
++  const layout=compareLayout(reviewedManifest,files['manifest.json'])
++  return {state:'checked',total:list.length,report,layout}
+ }
+--- a/index.html
++++ b/index.html
+@@ -26,6 +26,9 @@
+ <option value="missing">Neighbour fails to load</option>
+ <option value="stale">Evidence changes before save</option>
+ <option value="later">Evidence changes after save</option>
++<option value="noManifest">Manifest missing on first read</option>
++<option value="changedLayout">Task layout changes on first read</option>
++<option value="layoutStale">Manifest missing, then evidence changes</option>
+ <option value="omitted">First listing omits the neighbour</option>
+ <option value="one">Neighbour read fails once after save</option>
+ <option value="both">Both task reads fail once after save</option>
+@@ -42,6 +45,7 @@
+ <button id="read" hidden>Check simulated read</button>
+ </main>
+ <script type="module">
++import {BOARD_LAYOUT} from './crm.mjs'
+ import {verifyRead} from './verify-read.mjs'
+ import {reviewCopy} from './review-copy.mjs'
+ import {example,encode} from './example.mjs'
+@@ -133,18 +137,22 @@
+     async list(){
+       if(first && mode==='empty') return []
+       const names=Object.keys(files)
++      if(first && ['noManifest','layoutStale'].includes(mode))
++        return names.filter(p=>p!=='manifest.json').map(path=>({path}))
+       if(first && mode==='omitted') return names.filter(p=>!p.endsWith('/t-0043.json')).map(path=>({path}))
+       return names.map(path=>({path}))
+     },
+     async readText(name){
++      if(first && mode==='changedLayout' && name==='manifest.json')
++        return encode(path.startsWith('board/')?{}:{layout:BOARD_LAYOUT})
+       if(first && name.includes('/tasks/') &&
+          (mode==='both' || (mode==='one' && name!==path) || (mode==='revised' && name===path)))
+         throw new Error('Simulated read failure')
+-      return name===path && (mode==='later' || mode==='revised')
++      return name===path && (mode==='later' || mode==='revised' || (!first && mode==='layoutStale'))
+         ? files[name].replace('r2','r3') : files[name]
+     }
+   }
+-  const result=await verifyRead(vfs,{datasetId,path,recordRevision:'v2'},check,saved.reviewedPaths)
++  const result=await verifyRead(vfs,{datasetId,path,recordRevision:'v2'},check,saved.reviewedPaths,saved.reviewedManifest)
+   if(run!==generation) return
+   button.disabled=false
+   if(result.state!=='checked'){
+@@ -155,10 +163,15 @@
+       'The source could not be verified.'
+     return pendingStatus('Copy unverified',detail+' Retry reads the copy without saving again.')
+   }
+-  button.hidden=true
+-  saved=null
+-  prepare.disabled=false
+-  showResult(el('result'),{...result.report,taskTotal:result.total})
++  const recheck=result.report.recordedStage && result.layout.state!=='matched'
++  if(recheck){
++    button.textContent='Recheck manifest and tasks'
++  }else{
++    button.hidden=true
++    saved=null
++    prepare.disabled=false
++  }
++  showResult(el('result'),{...result.report,taskTotal:result.total,layout:result.layout})
+ }
+ reset()
+ </script>
+--- a/result.mjs
++++ b/result.mjs
+@@ -35,6 +35,14 @@
+   if (state === 'Recorded in this copy' && result.recordedStage) {
+     const stage = result.recordedStage
+     parts.push('Stage · '+stage[0].toUpperCase()+stage.slice(1))
++    const layout=result.layout
++    if(layout?.state==='matched') parts.push('New task folder · '+layout.folder)
++    else if(layout){
++      const reason=layout.state==='missing'?'Manifest missing':
++        layout.state==='changed'?'Task layout changed':'Layout unknown'
++      parts.push(reason+'. Recheck the manifest before creating a task.',
++        'Rechecking reads this copy without saving again. Changing an option discards this copy.')
++    }
+   }
+   if (path) {
+     if (state === 'Review draft history') parts.push('Expected one new entry and no edits to earlier history')
