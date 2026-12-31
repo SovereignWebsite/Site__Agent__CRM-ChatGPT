@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review a task change · CRM practice</title>
+<style>
+*{box-sizing:border-box}
+body{max-width:40rem;margin:auto;padding:1rem;background:#f6f8f9;color:#142b34;font:1rem/1.4 system-ui}
+h1{font-size:1.5rem}h2{font-size:1.2rem}h1,h2,p{margin:.35rem 0}
+label{display:block;margin:.65rem 0}button,select{width:100%;font:inherit;padding:.5rem;min-height:44px;border:1px solid #41636b;border-radius:.35rem;background:white;color:inherit}
+button{background:#095452;color:white;font-weight:650;margin:.35rem 0}
+section,article{padding:.8rem;background:white;border-left:4px solid #095452;margin:.8rem 0;overflow-wrap:anywhere}
+section{border-color:#9a5100}
+:focus-visible{outline:3px solid #185bc0;outline-offset:2px}
+</style>
+<main>
+<h1>Review a task change</h1>
+<p>Practice with two synthetic tasks. Changes stay in memory. Reload to discard the copy.</p>
+<label>Task folder<select id="root"><option>crm</option><option>board</option></select></label>
+<label>Stage to review<select id="stage"><option value="waiting">Waiting</option><option value="done">Done</option></select></label>
+<label>After review<select id="change">
+<option value="clean">No change</option>
+<option value="edit">Draft changes to another stage</option>
+<option value="missing">Neighbour fails to load</option>
+<option value="stale">Evidence changes before save</option>
+<option value="later">Evidence changes after save</option>
+</select></label>
+<button id="prepare" disabled>Prepare review</button>
+<article id="review" aria-labelledby="title" hidden>
+<h2 id="title" tabindex="-1">Offer two pilot dates</h2>
+<p id="summary"></p>
+<button id="save">Save to disposable copy</button>
+</article>
+<section id="result" hidden></section>
+<button id="read" hidden>Check simulated read</button>
+</main>
+<script type="module">
+import {reviewCopy} from './review-copy.mjs'
+import {example,encode} from './example.mjs'
+import {showResult} from './result.mjs'
+
+const el=id=>document.getElementById(id)
+let generation=0,host,review,saved
+const prepare=el('prepare')
+function reset(){
+  generation++
+  host=review=saved=null
+  el('review').hidden=el('result').hidden=el('read').hidden=true
+  el('summary').textContent=''
+  el('result').replaceChildren()
+  el('result').removeAttribute('aria-label')
+  prepare.disabled=false
+}
+for(const select of document.querySelectorAll('select')) select.onchange=reset
+
+function status(title,detail){
+  const result=el('result')
+  const h=document.createElement('h2'),p=document.createElement('p')
+  h.textContent=title
+  p.textContent=detail
+  result.replaceChildren(h,p)
+  result.setAttribute('aria-label',title+'. '+detail)
+  result.hidden=false
+  result.tabIndex=-1
+  result.focus()
+}
+prepare.onclick=async()=>{
+  reset()
+  const run=generation
+  prepare.disabled=true
+  const input=example(el('root').value,el('stage').value)
+  const next=await reviewCopy(input)
+  if(run!==generation) return
+  prepare.disabled=false
+  if(!next.saveCopy) return status(next.state,'Check the source and prepare again.')
+  host=input
+  review=next
+  const task=JSON.parse(next.preview)
+  el('summary').textContent=[task.owner,'Working → '+el('stage').selectedOptions[0].textContent,
+    task.next_step,'Evidence '+task.x_evidence.revision,host.current.path].join(' · ')
+  el('review').hidden=false
+  el('title').focus()
+}
+el('save').onclick=()=>{
+  const mode=el('change').value
+  const {path,snapshot:{files}}=host.current
+  let draft=review.preview
+  if(mode==='edit'){
+    const task=JSON.parse(draft)
+    task.stage=task.stage==='waiting'?'done':'waiting'
+    draft=encode(task)
+  }
+  if(mode==='missing') delete files[el('root').value+'/tasks/t-0043.json']
+  if(mode==='stale') files[path]=files[path].replace('r2','r3')
+  saved=review.saveCopy(host,draft)
+  el('review').hidden=true
+  if(!saved.files) return status(saved.state,'Nothing copied. Check the source and prepare again.')
+  el('read').hidden=false
+  status(saved.state,'The copy is ready. Check a simulated read before relying on it.')
+}
+el('read').onclick=()=>{
+  const {datasetId,path}=host.current
+  let recordText=saved.files[path]
+  if(el('change').value==='later') recordText=recordText.replace('r2','r3')
+  const report=saved.check({datasetId,path,recordRevision:'v2',recordText})
+  el('read').hidden=true
+  showResult(el('result'),report)
+}
+reset()
+</script>
+</html>
