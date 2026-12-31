@@ -1,0 +1,77 @@
+--- a/browser.cjs
++++ b/browser.cjs
+@@ -4,7 +4,7 @@
+ const origin='https://practice.invalid/'
+ const files=['index.html',...['verify-read','reader','review-copy','fixture','example','result','plan','readback',
+   'practice','operation','adapter','board','crm','review','title-preview'].map(name=>name+'.mjs')]
+-const allowed=new Map(files.map(name=>[origin+name,path.resolve(process.argv[2],'round-185',name)]))
++const allowed=new Map(files.map(name=>[origin+name,path.resolve(process.argv[2],'round-187',name)]))
+ ;(async()=>{
+   const browser=await chromium.launch({executablePath:process.env.CHROMIUM})
+   const errors=[]
+@@ -38,7 +38,7 @@
+       for(const root of ['crm','board']) for(const stage of ['Waiting','Done']){
+         await page.selectOption('#root',root)
+         await page.selectOption('#stage',stage.toLowerCase())
+-        for(const mode of ['one','both','empty','revised','clean','edit','missing','stale','later']){
++        for(const mode of ['omitted','one','both','empty','revised','clean','edit','missing','stale','later']){
+           await page.selectOption('#change',mode)
+           assert.ok(await panel.isHidden())
+           assert.equal(await panel.getAttribute('aria-label'),null)
+@@ -49,12 +49,15 @@
+           assert.ok(summary.includes('Working → '+stage) && summary.includes(root+'/tasks/t-0042.json'))
+           await activate('save')
+           assert.ok(await page.locator('#save').isHidden())
+-          if(['one','both','empty','revised'].includes(mode)){
++          if(['omitted','one','both','empty','revised'].includes(mode)){
+             await expectPanel('Pending verification')
+             await activate('read')
+             await expectPanel('Copy unverified')
+             for(const text of [await panel.innerText(),await panel.getAttribute('aria-label')]){
+               assert.equal(text.includes('Task total unavailable'),mode!=='empty')
++              assert.equal(text.includes('task list differs'),mode==='omitted')
++              assert.ok(text.includes('Reviewed task · '+root+'/tasks/t-0042.json'))
++              assert.ok(text.includes('Changing an option discards this copy.'))
+               assert.equal(text.includes('0 tasks'),mode==='empty')
+               assert.doesNotMatch(text,/Task files read|Recorded in this copy/)
+             }
+@@ -116,7 +119,7 @@
+       await page.close()
+     }
+     assert.deepEqual(errors,[])
+-    assert.equal(count,108)
++    assert.equal(count,120)
+     console.log('PASS',count,'browser flows and 9 deliberate resets')
+   }finally{await browser.close()}
+ })().catch(e=>{console.error(e);process.exitCode=1})
+--- a/context.cjs
++++ b/context.cjs
+@@ -8,8 +8,8 @@
+ ;(async()=>{
+   const browser=await chromium.launch({executablePath:process.env.CHROMIUM})
+   try{
+-    for(const dir of ['round-185','round-186']){
+-      const revised=dir==='round-186'
++    for(const dir of ['round-187']){
++      const revised=dir==='round-187'
+       const page=await browser.newPage()
+       const errors=[]
+       page.on('pageerror',e=>errors.push(e.message))
+@@ -44,7 +44,7 @@
+           await page.selectOption('#root',root)
+           await page.selectOption('#stage',stage)
+           const task=root+'/tasks/t-0042.json'
+-          for(const mode of ['one','both','empty','revised']){
++          for(const mode of ['omitted','one','both','empty','revised']){
+             await page.selectOption('#change',mode)
+             await prepare.focus()
+             await key('Enter')
+@@ -85,7 +85,7 @@
+           }
+         }
+       }
+-      assert.equal(cases,32)
++      assert.equal(cases,40)
+       assert.deepEqual(errors,[])
+       console.log('PASS',dir,cases,revised?'warnings retained context through retry':'missing context reproduced')
+       await page.close()

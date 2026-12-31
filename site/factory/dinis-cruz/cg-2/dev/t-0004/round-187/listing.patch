@@ -1,0 +1,92 @@
+--- a/index.html
++++ b/index.html
+@@ -26,6 +26,7 @@
+ <option value="missing">Neighbour fails to load</option>
+ <option value="stale">Evidence changes before save</option>
+ <option value="later">Evidence changes after save</option>
++<option value="omitted">First listing omits the neighbour</option>
+ <option value="one">Neighbour read fails once after save</option>
+ <option value="both">Both task reads fail once after save</option>
+ <option value="empty">First listing after save is empty</option>
+@@ -131,7 +132,9 @@
+   const vfs={
+     async list(){
+       if(first && mode==='empty') return []
+-      return Object.keys(files).map(path=>({path}))
++      const names=Object.keys(files)
++      if(first && mode==='omitted') return names.filter(p=>!p.endsWith('/t-0043.json')).map(path=>({path}))
++      return names.map(path=>({path}))
+     },
+     async readText(name){
+       if(first && name.includes('/tasks/') &&
+@@ -141,12 +144,13 @@
+         ? files[name].replace('r2','r3') : files[name]
+     }
+   }
+-  const result=await verifyRead(vfs,{datasetId,path,recordRevision:'v2'},check)
++  const result=await verifyRead(vfs,{datasetId,path,recordRevision:'v2'},check,saved.reviewedPaths)
+   if(run!==generation) return
+   button.disabled=false
+   if(result.state!=='checked'){
+     button.textContent='Retry read only'
+     const detail=result.state==='empty'?'The listing returned 0 tasks.':
++      result.state==='listing-changed'?'Task total unavailable. The task list differs from the review.':
+       result.state==='incomplete'?'Task total unavailable. A record could not be read.':
+       'The source could not be verified.'
+     return pendingStatus('Copy unverified',detail+' Retry reads the copy without saving again.')
+--- a/review-copy.mjs
++++ b/review-copy.mjs
+@@ -35,7 +35,9 @@
+ 
+     // Return a separate map. Never write through the caller's snapshot.
+     const files={...after.files,[expected.path]:preview}
+-    return {state:'Pending verification',files,check:read=>describe(prepared,read)}
++    // Preserve the reviewed inventory independently of the host and the copy.
++    const reviewedPaths=Object.freeze([...before.list])
++    return {state:'Pending verification',files,reviewedPaths,check:read=>describe(prepared,read)}
+   }
+   return {state:'Ready to compare',preview,saveCopy}
+ }
+--- a/verify-read.mjs
++++ b/verify-read.mjs
+@@ -4,7 +4,7 @@
+ 
+ // Read-only check for a synthetic two-task copy. The caller supplies the
+ // observed identity and revision separately from the portable records.
+-export async function verifyRead(vfs,observed,check){
++export async function verifyRead(vfs,observed,check,reviewedPaths){
+   const {listAll,readSome}=reader({
+     async list(prefix){
+       const entries=await vfs.list(prefix)
+@@ -32,6 +32,12 @@
+   if(coverage.state!=='complete') return {state:coverage.state}
+   const {path,datasetId,recordRevision}=observed ?? {}
+   if(!list.includes(path)) return {state:'missing'}
++  // The viewer can read every listed record and still omit a reviewed task.
++  // Compare paths, not just totals. The viewer already deduplicates its list.
++  if(!Array.isArray(reviewedPaths)) return {state:'unverified'}
++  const expected=new Set(reviewedPaths)
++  if(expected.size!==list.length || list.some(p=>!expected.has(p)))
++    return {state:'listing-changed'}
+   const report=check({path,datasetId,recordRevision,recordText:files[path]})
+   if(report.state==='Unverified') return {state:'unverified'}
+   return {state:'checked',total:list.length,report}
+--- a/retry.mjs
++++ b/retry.mjs
+@@ -1,7 +1,7 @@
+ import assert from 'node:assert/strict'
+ import {example} from './example.mjs'
+ import {reviewCopy} from './review-copy.mjs'
+-import {verifyRead} from './verify-read.mjs'
++import {verifyRead as verify} from './verify-read.mjs'
+ import {reader} from './reader.mjs'
+ import * as crm from './crm.mjs'
+ 
+@@ -12,6 +12,7 @@
+   const review=await reviewCopy(host)
+   const saved=review.saveCopy(host,review.preview)
+   assert.equal(saved.state,'Pending verification')
++  const verifyRead=(source,identity,check)=>verify(source,identity,check,saved.reviewedPaths)
+   const before=structuredClone(saved.files)
+   const observed={path,datasetId,recordRevision:'v2'}
+   const reads=[]
