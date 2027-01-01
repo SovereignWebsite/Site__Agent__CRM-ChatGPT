@@ -1,0 +1,34 @@
+--- a/next.js
++++ b/next.js
+@@ -7,6 +7,22 @@
+   let frame = 0;
+   let width = question.clientWidth;
+ 
++  function isShortFinalWord(value, start) {
++    if (!win.Intl?.Segmenter) return false;
++    const words = new win.Intl.Segmenter(undefined, { granularity: 'word' });
++    const word = words.segment(value).containing(value.length - 1);
++    if (!word?.isWordLike || word.index !== start) return false;
++    // An unbroken token may span many lines. Do not pull a backward selection
++    // away from its active end. Only extend the rule to a word that fits a line.
++    const style = win.getComputedStyle(question);
++    const available = question.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
++    const ctx = doc.createElement('canvas').getContext('2d');
++    if (!ctx || !style.font) return false;
++    ctx.font = style.font;
++    if ('letterSpacing' in ctx) ctx.letterSpacing = style.letterSpacing;
++    return ctx.measureText(word.segment).width <= available;
++  }
++
+   function keepEndAfterWrap() {
+     const previous = width;
+     width = question.clientWidth;
+@@ -18,7 +34,7 @@
+       const final = win.Intl?.Segmenter
+         ? new win.Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(value).containing(end - 1).index
+         : end - 1;
+-      if (start !== final) return;
++      if (start !== final && !isShortFinalWord(value, start)) return;
+     }
+     const bottom = question.scrollHeight - question.clientHeight;
+     if (bottom - question.scrollTop > 1) question.scrollTop = bottom;
