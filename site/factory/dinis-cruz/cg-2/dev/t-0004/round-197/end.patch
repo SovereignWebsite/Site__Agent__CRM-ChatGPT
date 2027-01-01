@@ -1,0 +1,43 @@
+--- a/watch.js
++++ b/watch.js
+@@ -5,6 +5,24 @@
+   const viewport = win.visualViewport;
+   const original = { top: panel.style.top, bottom: panel.style.bottom };
+   let frame = 0;
++  let width = question.clientWidth;
++
++  function keepEndAfterWrap() {
++    const previous = width;
++    width = question.clientWidth;
++    if (width >= previous || doc.activeElement !== question) return;
++    const { selectionStart: start, selectionEnd: end, value } = question;
++    if (end !== value.length || !end) return;
++    // A long backward selection has its active end elsewhere. Leave it alone.
++    if (start !== end) {
++      const final = win.Intl?.Segmenter
++        ? new win.Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(value).containing(end - 1).index
++        : end - 1;
++      if (start !== final) return;
++    }
++    const bottom = question.scrollHeight - question.clientHeight;
++    if (bottom - question.scrollTop > 1) question.scrollTop = bottom;
++  }
+ 
+   function reveal() {
+     if (panel.hidden || doc.activeElement !== question) return;
+@@ -27,6 +45,7 @@
+     panel.style.top = inset ? viewport.offsetTop + 'px' : original.top;
+     panel.style.bottom = inset ? Math.max(0, win.innerHeight - viewport.offsetTop - viewport.height) + 'px' : original.bottom;
+     reveal();
++    keepEndAfterWrap();
+   }
+ 
+   function schedule() {
+@@ -35,6 +54,7 @@
+ 
+   const observer = win.ResizeObserver && new win.ResizeObserver(schedule);
+   observer?.observe(panel);
++  observer?.observe(question);
+   win.addEventListener('resize', schedule);
+   viewport?.addEventListener('resize', schedule);
+   viewport?.addEventListener('scroll', schedule);

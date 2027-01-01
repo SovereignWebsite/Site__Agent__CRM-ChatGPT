@@ -1,0 +1,25 @@
+--- a/replay.sh
++++ b/replay.sh
+@@ -13,7 +13,7 @@
+ trap 'rm -rf "$tmp"' EXIT
+ mkdir "$tmp/run" "$tmp/round-193"
+ cp "$here/../round-193/manifest.cjs" "$tmp/round-193/"
+-cp "$prev/reveal.js" "$here/watch.js" "$here/resize.cjs" "$tmp/run/"
++cp "$prev/reveal.js" "$here/watch.js" "$here/next.js" "$here/ending.cjs" "$here/resize.cjs" "$tmp/run/"
+ sed '/^async function openQuestion/,$d' "$prev/question.cjs" >"$tmp/run/setup.cjs"
+ echo 'module.exports = { chromium, assert, fs, path, tmp, host, linked, fallback, namedDone, expectTitle }' >>"$tmp/run/setup.cjs"
+ sed -e 's/for mode in dev header drawer combined fixed/for mode in fixed/' \
+@@ -27,9 +27,13 @@
+   /^  function close({ focus/s/panel.hidden = true;/stopWatching?.(); panel.hidden = true;/
+   /if (doc.activeElement === q .*q.scrollIntoView/a\    stopWatching?.(); stopWatching = watchQuestion(panel, q);
+ ' "$file"
++cp "$file" "$tmp/panel.original"
+ cat "$here/watch.js" >>"$file"
+ grep -q 'stopWatching = watchQuestion' "$file"
++node "$dir/crm/vault-app/build.mjs" vov "$tmp/control/vov"
++cat "$tmp/panel.original" "$here/next.js" >"$file"
+ node "$dir/crm/vault-app/build.mjs" vov "$tmp/watched/vov"
++node "$here/ending.cjs" "$tmp" "$copy"
+ node "$here/resize.cjs" "$tmp" "$copy"
+ BUILD
+ bash "$tmp/run/build.sh" "$@"
