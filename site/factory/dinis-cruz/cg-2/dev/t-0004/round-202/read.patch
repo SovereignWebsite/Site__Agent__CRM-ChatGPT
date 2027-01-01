@@ -1,0 +1,53 @@
+--- a/watch.js
++++ b/watch.js
+@@ -7,9 +7,23 @@
+   const viewport = win.visualViewport;
+   const original = { top: panel.style.top, bottom: panel.style.bottom };
+   let frame = 0;
+-  let width = closedQuestionWidths.get(question) ?? question.clientWidth;
++  const closedWidth = closedQuestionWidths.get(question);
++  let width = closedWidth ?? question.clientWidth;
++  let followEnd = closedWidth !== undefined || nearEnd();
+   closedQuestionWidths.delete(question);
+ 
++  // Chromium may leave a partial line below a keyboard selection.
++  function nearEnd() {
++    const gap = question.scrollHeight - question.clientHeight - question.scrollTop;
++    const line = parseFloat(win.getComputedStyle(question).lineHeight) || 0;
++    return gap <= Math.max(1, line / 2);
++  }
++
++  function rememberScroll() {
++    // A narrower width can itself create a gap before the next resize frame.
++    if (width === question.clientWidth) followEnd = nearEnd();
++  }
++
+   function isShortFinalWord(value, start) {
+     if (!win.Intl?.Segmenter) return false;
+     const words = new win.Intl.Segmenter(undefined, { granularity: 'word' });
+@@ -32,7 +46,7 @@
+   function keepEndAfterWrap() {
+     const previous = width;
+     width = question.clientWidth;
+-    if (width >= previous || doc.activeElement !== question) return;
++    if (!followEnd || width >= previous || doc.activeElement !== question) return;
+     const { selectionStart: start, selectionEnd: end, value } = question;
+     if (end !== value.length || !end) return;
+     // A long backward selection has its active end elsewhere. Leave it alone.
+@@ -81,13 +95,11 @@
+   viewport?.addEventListener('resize', schedule);
+   viewport?.addEventListener('scroll', schedule);
+   question.addEventListener('focus', schedule);
++  question.addEventListener('scroll', rememberScroll);
+   fit();
+   return () => {
+-    // Close runs before hiding the panel. Chromium can leave a partial line
+-    // below the last selection. Avoid following the end if the reader scrolled up.
+-    const gap = question.scrollHeight - question.clientHeight - question.scrollTop;
+-    const line = parseFloat(win.getComputedStyle(question).lineHeight) || 0;
+-    if (gap <= Math.max(1, line / 2)) closedQuestionWidths.set(question, width);
++    question.removeEventListener('scroll', rememberScroll);
++    if (nearEnd()) closedQuestionWidths.set(question, width);
+     observer?.disconnect();
+     win.removeEventListener('resize', schedule);
+     viewport?.removeEventListener('resize', schedule);
