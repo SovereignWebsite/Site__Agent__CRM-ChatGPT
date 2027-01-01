@@ -1,0 +1,30 @@
+--- a/watch.js
++++ b/watch.js
+@@ -1,11 +1,14 @@
+ // Copy-only Ask drawer experiment. One watcher per open, removed on close.
++// Remember only a width, scoped to this textarea and consumed on the next open.
++const closedQuestionWidths = new WeakMap();
+ function watchQuestion(panel, question) {
+   const doc = panel.ownerDocument;
+   const win = doc.defaultView;
+   const viewport = win.visualViewport;
+   const original = { top: panel.style.top, bottom: panel.style.bottom };
+   let frame = 0;
+-  let width = question.clientWidth;
++  let width = closedQuestionWidths.get(question) ?? question.clientWidth;
++  closedQuestionWidths.delete(question);
+ 
+   function isShortFinalWord(value, start) {
+     if (!win.Intl?.Segmenter) return false;
+@@ -80,6 +83,11 @@
+   question.addEventListener('focus', schedule);
+   fit();
+   return () => {
++    // Close runs before hiding the panel. Chromium can leave a partial line
++    // below the last selection. Avoid following the end if the reader scrolled up.
++    const gap = question.scrollHeight - question.clientHeight - question.scrollTop;
++    const line = parseFloat(win.getComputedStyle(question).lineHeight) || 0;
++    if (gap <= Math.max(1, line / 2)) closedQuestionWidths.set(question, width);
+     observer?.disconnect();
+     win.removeEventListener('resize', schedule);
+     viewport?.removeEventListener('resize', schedule);
