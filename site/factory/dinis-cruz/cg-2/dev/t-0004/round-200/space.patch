@@ -1,0 +1,24 @@
+--- a/watch.js
++++ b/watch.js
+@@ -10,8 +10,11 @@
+   function isShortFinalWord(value, start) {
+     if (!win.Intl?.Segmenter) return false;
+     const words = new win.Intl.Segmenter(undefined, { granularity: 'word' });
+-    const word = words.segment(value).containing(value.length - 1);
++    const word = words.segment(value).containing(start);
+     if (!word?.isWordLike || word.index !== start) return false;
++    // Only ordinary spaces may follow the selected word. Measure them too.
++    const selected = value.slice(start);
++    if (/[^ ]/.test(selected.slice(word.segment.length))) return false;
+     // An unbroken token may span many lines. Do not pull a backward selection
+     // away from its active end. Only extend the rule to a word that fits a line.
+     const style = win.getComputedStyle(question);
+@@ -20,7 +23,7 @@
+     if (!ctx || !style.font) return false;
+     ctx.font = style.font;
+     if ('letterSpacing' in ctx) ctx.letterSpacing = style.letterSpacing;
+-    return ctx.measureText(word.segment).width <= available;
++    return ctx.measureText(selected).width <= available;
+   }
+ 
+   function keepEndAfterWrap() {
