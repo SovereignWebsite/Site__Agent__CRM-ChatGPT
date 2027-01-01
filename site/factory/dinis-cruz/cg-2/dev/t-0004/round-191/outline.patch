@@ -1,0 +1,16 @@
+--- a/index.html
++++ b/index.html
+@@ -107,8 +107,11 @@
+   else if(document.activeElement===button){
+     const box=button.getBoundingClientRect(),style=getComputedStyle(button)
+     const ring=parseFloat(style.outlineWidth)+parseFloat(style.outlineOffset)
+-    if(box.top<ring || box.bottom+ring>document.documentElement.clientHeight)
+-      button.scrollIntoView({block:'nearest'})
++    // The button can fit while its outline is clipped. Align the affected
++    // edge explicitly so the existing scroll margin protects the whole ring.
++    if(box.top<ring) button.scrollIntoView({block:'start'})
++    else if(box.bottom+ring>document.documentElement.clientHeight)
++      button.scrollIntoView({block:'end'})
+   }
+ })
+ function pendingStatus(title,detail){
