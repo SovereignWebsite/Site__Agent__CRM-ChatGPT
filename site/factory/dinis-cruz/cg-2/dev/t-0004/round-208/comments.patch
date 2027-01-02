@@ -1,0 +1,95 @@
+--- a/site/app.js
++++ b/site/app.js
+@@ -1538,6 +1538,6 @@
+ function wireCrud() {
+   // A previous "nothing changed" message is stale as soon as the reader edits.
+-  for (const form of document.querySelectorAll('#t-edit, #i-edit')) {
+-    const status = form.querySelector('#form-error');
++  for (const form of document.querySelectorAll('#t-edit, #i-edit, form[data-c-edit]')) {
++    const status = form.querySelector('#form-error, .warn[role=status]');
+     if (status) form.addEventListener('input', () => { status.textContent = ''; });
+   }
+@@ -1555,7 +1555,12 @@
+   $('#i-task')?.addEventListener('submit', (ev) => { ev.preventDefault(); const f = ev.target;
+     prep(f, 'Add this task?', () => newTaskFiles(V, { title: $('#it-title').value, owner: $('#it-owner').value, initiative: f.dataset.ini, scheduled_for: $('#it-booked').value, tagged: ticked('it-tag'), newId, ...w() }), 'new'); });
+-  const iso = (local) => (local ? new Date(local.length === 16 ? local + ':00Z' : local).toISOString() : '');
+   for (const f of document.querySelectorAll('form[data-c-edit]')) f.addEventListener('submit', (ev) => { ev.preventDefault(); const id = f.dataset.cEdit, slot = f.querySelector('[name="ce-slot"]');
+-    prep(f, 'Change this comment?', () => editCommentFiles(V, id, { text: f.querySelector('[name="ce-text"]').value, tagged: ticked(`ce-tag-${id}`), ...(slot ? { call_with: ticked(`ce-with-${id}`), call_slots: slot.value ? [iso(slot.value)] : [] } : {}) }, w()), 'edit'); });
++    const comment = V.comments.find((c) => c.id === id);
++    prep(f, 'Change this comment?', () => editCommentFiles(V, id, {
++      text: f.querySelector('[name="ce-text"]').value,
++      tagged: editedTags(f, `ce-tag-${id}`, comment),
++      call_with: CRUD.tagDelta(comment?.call?.with, f.querySelectorAll(`input[name="ce-with-${id}"]`)),
++      call_slots: CRUD.changedSlots(comment?.call?.slots, slot),
++    }, w()), 'edit'); });
+   for (const f of document.querySelectorAll('form[data-c-claim]')) f.addEventListener('submit', (ev) => { ev.preventDefault();
+     prep(f, 'Say whose this comment is?', () => claimCommentFiles(V, f.dataset.cClaim, { person: f.querySelector('[name="cc-person"]').value }, { by: me(), by_id: myPersonId() || '', at: nowIso(), fp: MY_FP }), 'claim'); });
+--- a/site/crud.mjs
++++ b/site/crud.mjs
+@@ -32,14 +32,24 @@
+   return { visible, kept: chosen.length - visible.length };
+ }
++function keptPeople(n) {
++  return n === 1 ? '1 participant outside this list will stay.' : `${n} participants outside this list will stay.`;
++}
++// The control represents only the first proposed time at minute precision.
++export function changedSlots(slots = [], input) {
++  if (!input || input.value === input.defaultValue) return undefined;
++  const rest = slots.slice(1);
++  return input.value ? [new Date(input.value + 'Z').toISOString(), ...rest] : rest;
++}
+ function keptTags(n) {
+   return n === 1 ? '1 tag outside this list will stay.' : `${n} tags outside this list will stay.`;
+ }
+-function ticks(v, name, chosen = []) {
++export function ticks(v, name, chosen = [], call = false) {
+   const list = people(v);
+   const { kept } = splitTags(list, chosen);
+-  const note = kept ? `<p class="small muted" id="${name}-note">${keptTags(kept)}</p>` : '';
++  const count = call ? keptPeople(kept) : keptTags(kept);
++  const note = kept ? `<p class="small muted" id="${name}-note">${count}</p>` : '';
+   const description = kept ? ` aria-describedby="${name}-note"` : '';
+   const boxes = list.map((p) => `<label class="tick"><input type="checkbox" name="${name}" value="${esc(p.id)}"${chosen.includes(p.id) ? ' checked' : ''}> ${esc(p.name)}</label>`).join('');
+-  return `<fieldset class="ticks" data-ticks="${name}"${description}><legend>Tagged</legend>${note}${boxes || '<span class="muted small">Nobody to list yet.</span>'}</fieldset>`;
++  return `<fieldset class="ticks" data-ticks="${name}"${description}><legend>${call ? 'Who should be on the call' : 'Tagged'}</legend>${note}${boxes || '<span class="muted small">Nobody to list yet.</span>'}</fieldset>`;
+ }
+ const opts = (list, sel) => list.map((s) => `<option value="${esc(s.id)}"${s.id === sel ? ' selected' : ''}>${esc(s.name)}</option>`).join('');
+@@ -135,8 +145,10 @@
+   const name = r.schema === 'crm.comment/1' ? `${{ blocker: 'Blocker', call: 'Call request', challenge: 'Challenge', resolved: 'Resolution' }[r.kind] || 'Comment'} by ${r.by}` : r.title || r.id;
+   const tags = r.tagged || [];
+-  const picker = what === 'edit' && (r.schema === 'crm.task/1' || r.schema === 'crm.initiative/1');
++  const picker = what === 'edit' && (r.schema === 'crm.task/1' || r.schema === 'crm.initiative/1' || r.schema === 'crm.comment/1');
+   const { visible, kept } = picker ? splitTags(people(v), tags) : { visible: tags, kept: 0 };
+   const names = visible.map((id) => personName(v, id)).join(', ');
++  const participants = picker && r.call ? splitTags(people(v), r.call.with || []) : null;
+   const summary = [
++    participants?.kept ? keptPeople(participants.kept) : '',
+     names ? `Tagged: ${names}` : '',
+     kept ? keptTags(kept) : '',
+--- a/site/followup.mjs
++++ b/site/followup.mjs
+@@ -4,4 +4,5 @@
+ // and the files a form prepares. Nothing here reads the page or the network; app.js wires the buttons and "Write it".
+ // By cl-1.crm.admin-dev@SovereignWebsite.dinis, 1 Dec 2026. Apache-2.0.
++import { ticks as editTicks } from './crud.mjs';
+ import { commentsOn, openBlockers, openCalls, openChallenges, commentFile, initiativeFile, leadInitiativesFile, claimTaskFile, taggedIn, notifyFiles, INITIATIVE_STAGES, isAgentName, AGENT_NAME } from './crm.mjs';
+ 
+@@ -75,14 +76,11 @@
+ const noIdNote = (v, c, who) => (c.by_id ? '' : `<p class="small muted no-author-id">${NO_ID_LINE}${claimForm(v, c, who)}</p>`);
+ const localTime = (t) => (t ? new Date(t).toISOString().slice(0, 16) : '');
+-function checkedTicks(name, people, legend, chosen = []) {
+-  return `<fieldset class="ticks" data-ticks="${name}"><legend>${esc(legend)}</legend>${people.map((p) => `<label class="tick"><input type="checkbox" name="${name}" value="${esc(p.id)}"${chosen.includes(p.id) ? ' checked' : ''}> ${esc(p.name)}</label>`).join('') || '<span class="muted small">Nobody to list yet.</span>'}</fieldset>`;
+-}
+ function commentEditForm(v, c) {
+-  const people = tagCandidates(v).people, n = esc(c.id);
++  const n = esc(c.id);
+   return `<details class="c-edit"><summary class="small">Edit</summary><form class="open" data-c-edit="${n}" autocomplete="off">
+     <label class="wide">Text <textarea name="ce-text" rows="3" maxlength="2000" required>${esc(c.text)}</textarea></label>
+-    ${c.call ? `${checkedTicks(`ce-with-${n}`, people, 'Who should be on the call', c.call.with || [])}<label>Could be (UTC) <input name="ce-slot" type="datetime-local" value="${esc(localTime((c.call.slots || [])[0]))}"></label>` : ''}
+-    ${checkedTicks(`ce-tag-${n}`, people, 'Tagged', c.tagged || [])}
+-    <button type="submit">Show what will be written</button> <span class="warn"></span></form></details>`;
++    ${c.call ? `${editTicks(v, `ce-with-${n}`, c.call.with || [], true)}<label>First proposed time (UTC) <input name="ce-slot" type="datetime-local" value="${esc(localTime((c.call.slots || [])[0]))}"></label>${c.call.slots?.length > 1 ? '<p class="small muted">Other proposed times will stay.</p>' : ''}` : ''}
++    ${editTicks(v, `ce-tag-${n}`, c.tagged || [])}
++    <button type="submit">Show what will be written</button> <span class="warn" role="status"></span></form></details>`;
+ }
+ function deletedComments(v, type, id, who) {
