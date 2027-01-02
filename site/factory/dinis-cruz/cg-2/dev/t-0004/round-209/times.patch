@@ -1,0 +1,38 @@
+--- a/site/crud.mjs
++++ b/site/crud.mjs
+@@ -38,7 +38,14 @@
+ export const proposalTime = (iso) => String(iso).replace('T', ' ').replace(/Z$/, ' UTC');
+ 
++// A browser may erase an impossible stored date while parsing the form.
++export function validProposal(iso) {
++  const match = typeof iso === 'string' && /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?Z$/.exec(iso);
++  return !!(match && deadline(match[1]));
++}
++
+ // Only the first proposal is editable. An empty field removes just that time.
+ export function changedSlots(slots = [], input) {
+   if (!input || input.value === input.defaultValue) return undefined;
++  if (!input.value && !validProposal(slots?.[0])) return undefined;
+   const rest = (slots || []).slice(1);
+   return input.value ? [new Date(input.value + 'Z').toISOString(), ...rest] : rest;
+--- a/site/followup.mjs
++++ b/site/followup.mjs
+@@ -4,5 +4,5 @@
+ // and the files a form prepares. Nothing here reads the page or the network; app.js wires the buttons and "Write it".
+ // By cl-1.crm.admin-dev@SovereignWebsite.dinis, 1 Dec 2026. Apache-2.0.
+-import { ticks as editTicks, proposalTime } from './crud.mjs';
++import { ticks as editTicks, proposalTime, validProposal } from './crud.mjs';
+ import { commentsOn, openBlockers, openCalls, openChallenges, commentFile, initiativeFile, leadInitiativesFile, claimTaskFile, taggedIn, notifyFiles, INITIATIVE_STAGES, isAgentName, AGENT_NAME } from './crm.mjs';
+ 
+@@ -79,6 +79,9 @@
+   // Browsers omit zero seconds from datetime-local values. Match that spelling
+   // so submitting an untouched form never looks like a change.
+-  const value = first ? String(first).slice(0, 19).replace(/(T\d{2}:\d{2}):00$/, '$1') : '';
+-  const note = first ? `Clear the field to remove ${esc(proposalTime(first))}.` : 'You can leave the time open.';
++  const valid = validProposal(first);
++  const value = valid ? String(first).slice(0, 19).replace(/(T\d{2}:\d{2}):00$/, '$1') : '';
++  const note = first && !valid
++    ? `Check the first proposed time. Leave blank to keep ${esc(proposalTime(first))} or enter a replacement.`
++    : first ? `Clear the field to remove ${esc(proposalTime(first))}.` : 'You can leave the time open.';
+   const retained = others.length ? `<br>Other times will stay. ${others.map((s) => esc(proposalTime(s))).join(' and ')}.` : '';
+   return `<p class="small muted" id="ce-times-${id}">${note}${retained}</p>

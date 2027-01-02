@@ -1,0 +1,257 @@
+--- a/check.cjs
++++ b/check.cjs
+@@ -5,5 +5,5 @@
+ const fs=require('node:fs')
+ const {pathToFileURL}=require('node:url')
+-const [tool,adapter,original,candidate]=process.argv.slice(2,6).map(x=>path.resolve(x))
++const [tool,adapter,original,mainweb]=process.argv.slice(2,6).map(x=>path.resolve(x))
+ const {go,settle}=require(path.join(tool,'crm/tests/lib/go.cjs'))
+ const {fakeVaultService}=require(path.join(tool,'crm/tests/lib/fake-vault-service.cjs'))
+@@ -21,4 +21,5 @@
+   for(const [file,date] of [[target,valid],[other,bad]])
+     snapshot.files[file]=encode({...JSON.parse(snapshot.files[file]),next_step_due:date})
++  snapshot.files[other]=encode({...JSON.parse(snapshot.files[other]),waiting_on:'Review',scheduled_for:'2027-01-04T16:25:00Z'})
+   input.origin.recordText=snapshot.files[target]
+   const review=await reviewCopy(input)
+@@ -40,9 +41,36 @@
+ }
+ 
+-async function run(browser,site,width,files,action="rename"){
++async function run(browser,site,width,files,action){
+   const token='synthetic-practice'
+   const service=fakeVaultService({tokens:[token]})
+   const ctx=await browser.newContext({viewport:{width,height:844},serviceWorkers:'block'})
+   const errors=[]
++    const other=Object.keys(files).find(f=>f.endsWith('/t-0043.json'))
++    const target=other.replace('0043','0042')
++    const fixed=site===fix
++    const invalid=action.startsWith('bad')
++    const unsafe=invalid&&!fixed
++    const times=[invalid?'2027-02-29T12:00:45Z':'2027-01-07T12:00:45Z','2027-01-08T13:30:00.750Z','2027-01-08T13:30:40.125Z']
++    const label=t=>t.replace('T',' ').replace(/Z$/,' UTC')
++    {
++      const M=await load('crm')
++      files={...files}
++      const put=rows=>{for(const f of rows) files[f.path]=f.text}
++      const org='o-00000001',at='2026-12-16T09:00:00Z'
++      put(M.companyFiles(M.readVault(files),{id:org,name:'Sample team',at,owner:'Sample'}))
++      for(const [id,type] of [['p-00000001','member'],['p-00000002','team'],['p-00000003','agent']])
++        put(M.personFile(M.readVault(files),{id,name:'Sample '+type,by:'Sample',type,org,at}))
++      const tags=['p-00000001']
++      const t={...JSON.parse(files[other]),tagged:tags}
++      files[other]=JSON.stringify(t,null,2)+'\n'
++      assert.deepEqual(M.checkTask(M.readVault(files),t),[])
++      for(const kind of ['comment','call']){
++        const call=kind==='call'?{with:['p-00000001','p-00000002'],
++          slots:times}:null
++        const [f]=M.commentFile(M.readVault(files),{id:'c-'+kind,on:{type:'task',id:t.id},
++          kind,text:'Discuss',by:'Sample',by_id:'p-00000003',at,tagged:tags,call})
++        files[f.path]=JSON.stringify({...f.record,...(call?{call}:{}),x_evidence:{revision:'r2'}},null,2)+'\n'
++      }
++    }
+   try{
+     await ctx.route('**/*',async route=>{
+@@ -62,5 +90,5 @@
+     })
+     const p=await ctx.newPage()
+-    p.setDefaultTimeout(9000)
++    p.setDefaultTimeout(20000)
+     p.on('pageerror',e=>errors.push(e.message))
+     await p.clock.setFixedTime(new Date(now))
+@@ -75,4 +103,6 @@
+       const manifest=seed.find(f=>f.path==='manifest.json')
+       manifest.text=JSON.stringify({...JSON.parse(manifest.text),...JSON.parse(files['manifest.json'])})
++      const author=M.personPath(M.readVault(files),'p-00000003')
++      files[author]=JSON.stringify({...JSON.parse(files[author]),keys:[{kind:'browser',fp:identity.bundle.signing_fingerprint,added_at:now}]})
+       for(const [path,text] of Object.entries(files)) if(path!=='manifest.json') seed.push({path,text})
+       const {key}=await V.createCrmVault(token,seed,{name:'Copy'})
+@@ -88,83 +118,126 @@
+     await go(p,base+'#/tasks')
+     await settle(p,'.kb')
+-    const links=p.locator('.kb-title')
+-    const fixed=site===candidate
+-    const other=Object.keys(files).find(f=>f.endsWith('/t-0043.json'))
+-    const target=other.replace('0043','0042')
+-    const source=JSON.parse(files[other])
+-    const valid=JSON.parse(files[target]).next_step_due
+-    assert.deepEqual(await links.allTextContents(),['Offer two pilot dates','Check agenda'])
+-    assert.equal(await links.first().getAttribute('href'),'#/task/t-0042')
+-    assert.equal(await p.locator('.kb-due').first().innerText(),valid==='2027-01-02'?'Due 2 Jan':'Overdue · 1 Jan')
+-    const badLink=links.nth(1)
+-    assert.equal(await badLink.getAttribute('href'),'#/task/t-0043')
+-    assert.match(await p.locator('#kb-next-t-0043').innerText(),/Check due date/)
+-    await badLink.focus()
+-    await p.keyboard.press('Enter')
+-    const facts=p.locator('main dl.facts')
+-    await facts.waitFor()
+-    const shown=await facts.innerText()
+-    assert.equal(await p.locator('main h1').innerText(),source.title)
+-    if(fixed) assert.match(shown,/Check due date/)
+-    else {
+-      assert.doesNotMatch(shown,/Check due date/)
+-      assert.match(shown,source.next_step_due==='2025-02-29'?/due 1 Mar 2025/:/due 1 Jan 1\)/)
+-    }
+-    await p.click('#t-edit-box summary')
+-    assert.equal(await p.inputValue('#te-due'),'')
+-    if(fixed){
+-      assert.equal(await p.getAttribute('#te-due','aria-describedby'),'te-due-note')
+-      assert.match(await p.innerText('#te-due-note'),/keep the stored value/)
+-    }
+-    if(action==='rename') await p.fill('#te-title','Revised agenda')
+-    else await p.fill('#te-due','2028-02-29')
+-    await p.click('#t-edit [type=submit]')
++    const kind=action==='comment'?'comment':'call'
++    const enter=async selector=>{await p.focus(selector);await p.keyboard.press('Enter')}
++    const toggle=async selector=>{await p.focus(selector);await p.keyboard.press('Space')}
++    const id='c-'+kind,name='crm/comments/'+id+'.json'
++    const source=JSON.parse(files[name])
++    const form='form[data-c-edit="'+id+'"]'
++    const openTask=async()=>{
++      await p.locator('.kb-title[href="#/task/t-0043"]').focus()
++      await p.keyboard.press('Enter')
++      await p.locator('#c-c-call').waitFor()
++    }
++    await openTask()
++    await enter('#c-'+id+' details.c-edit summary')
++    const input=p.locator(form+' [name="ce-slot"]')
++    if(kind==='call'){
++      assert.equal(await input.inputValue(),invalid?'':'2027-01-07T12:00:45')
++      assert.equal(await input.getAttribute('value'),invalid&&fixed?'':times[0].slice(0,19))
++      assert.equal(await input.getAttribute('aria-describedby'),'ce-times-'+id)
++      const note=await p.innerText('#ce-times-'+id)
++      if(invalid&&fixed) assert.match(note,/Leave blank to keep/)
++      for(const time of times) assert.ok(note.includes(label(time)))
++    }
++    const submit=()=>enter(form+' [type=submit]')
++    await submit()
++    const expected=structuredClone(source)
++    const fields=[]
++    if(!unsafe){
++      await p.getByText('nothing changed',{exact:true}).waitFor()
++      assert.equal(await p.locator('#pending').count(),0)
++    }
++    if(unsafe||action==='drop'){
++      if(!unsafe) await input.fill('')
++      expected.call.slots.shift()
++      fields.push('call.slots')
++    }else if(action==='slot'||action==='bad-replace'){
++      await input.fill('2027-01-09T15:45:12')
++      expected.call.slots[0]='2027-01-09T15:45:12Z'
++      fields.push('call.slots')
++    }else if(action==='participants'){
++      await toggle(form+' [name="ce-with-'+id+'"][value="p-00000002"]')
++      expected.call.with=['p-00000001']
++      fields.push('call.with')
++    }else{
++      await p.fill(form+' [name="ce-text"]','Discuss dates')
++      expected.text='Discuss dates'
++      fields.push('text')
++    }
++    if(!unsafe) await submit()
+     await p.locator('#pending').waitFor()
+-    assert.equal(await p.locator('#pending code').first().textContent(),other)
++    assert.equal(await p.locator('#pending code').first().textContent(),name)
+     const draft=JSON.parse(await p.locator('#pending pre').textContent())
+-    const last=draft.history.at(-1)
+-    assert.deepEqual(last.fields,fixed?(action==='rename'?['title']:['next_step_due']):['title','next_step_due'])
+-    if(fixed){
+-      const change=action==='rename'?{title:'Revised agenda'}:{next_step_due:'2028-02-29'}
+-      assert.deepEqual(draft,{...source,...change,updated_at:now,history:[...source.history,last]})
+-      await p.click('#w-go')
+-    }else{
+-      for(const field of ['next_step_due','x_evidence','x_flags']) assert.ok(!Object.hasOwn(draft,field))
+-      await p.click('#w-cancel')
++    const summary=await p.innerText('.pending-summary')
++    if(!unsafe){
++      assert.doesNotMatch(summary,/Sample member/)
++      assert.match(summary,/1 tag outside this list will stay/)
++      if(kind==='call') assert.match(summary,/1 participant outside this list will stay/)
+     }
++    if(fields.includes('call.slots')) for(const t of expected.call.slots) assert.ok(summary.includes(label(t)),summary)
++    const extra=draft.history.slice(source.history?.length||0)
++    assert.equal(extra.length,1)
++    assert.deepEqual(extra.at(-1).fields,fields)
++    assert.equal(extra.at(-1).change,'edit')
++    for(const h of extra){
++      assert.equal(h.at,now)
++      assert.equal(h.by_id,'p-00000003')
++    }
++    expected.history=[...(source.history||[]),...extra]
++    assert.deepEqual(draft,expected)
++    await enter(unsafe?'#w-cancel':'#w-go')
+     await p.locator('#pending').waitFor({state:'detached'})
+-    const back=await p.evaluate(async({vid,target,other})=>{
++    const read=()=>p.evaluate(async({vid,target,name})=>{
+       const V=await import('./vault.js'),ME=await import('./me.js')
+       const files=await V.readAll(await V.openVault(await ME.vaultKey(vid)))
+-      return [files[target],files[other]]
+-    },{vid,target,other})
++      return [files[target],files[name]]
++    },{vid,target,name})
++    const back=await read()
+     assert.equal(back[0],files[target])
+-    if(fixed){
+-      assert.deepEqual(JSON.parse(back[1]),draft)
+-      await go(p,base+'#/tasks')
++    if(unsafe) assert.equal(back[1],files[name])
++    else assert.deepEqual(JSON.parse(back[1]),draft)
++    if(!invalid&&!fixed){
++      site=mainweb
++      await go(p,base+"?client=main#/tasks")
+       await settle(p,'.kb')
+-      const note=await p.locator('#kb-next-t-0043').innerText()
+-      assert.ok(note.includes(action==='rename'?'Check due date':'Due 29 Feb 2028'))
+-      assert.equal(await p.locator('.kb-title').nth(1).innerText(),draft.title)
++      await openTask()
++      assert.equal(await p.evaluate(async()=>typeof (await import('./crud.mjs')).proposalTime),'undefined')
++      const display=await p.locator('#c-c-call > p.small').first().innerText()
++      assert.ok(display.includes('8 Jan, 13:30 UTC or 8 Jan, 13:30 UTC'),display)
++      const stored=await p.evaluate(async vid=>{
++        const V=await import('./vault.js'),ME=await import('./me.js'),M=await import('./crm.mjs')
++        const vault=M.readVault(await V.readAll(await V.openVault(await ME.vaultKey(vid))))
++        const c=vault.comments.find(item=>item.id==='c-call')
++        return {slots:c.call.slots,errors:M.checkComment(vault,c)}
++      },vid)
++      assert.deepEqual(stored,{slots:expected.call?.slots||times,errors:[]})
++      if(action==='call'){
++        await enter('#c-c-call details.c-edit summary')
++        await submit()
++        await p.locator('#pending').waitFor()
++        const regression=JSON.parse(await p.locator('#pending pre').textContent())
++        assert.equal(regression.id,id)
++        assert.deepEqual(regression.call,{with:['p-00000002'],slots:['2027-01-07T12:00:00Z']})
++        assert.equal(regression.tagged,undefined)
++        await enter('#w-cancel')
++        await p.locator('#pending').waitFor({state:'detached'})
++      }
++      assert.deepEqual(await read(),back)
+     }
+-    else assert.equal(back[1],files[other])
+     assert.deepEqual(errors,[])
+-    console.log('PASS',other,width,source.next_step_due,valid,fixed?action+' verified in memory':'unsafe preview reproduced and cancelled')
++    console.log('PASS',other,width,action,unsafe?'cancelled':fixed?'candidate':'PR to main')
+   }finally{await ctx.close()}
+ }
++const fix=path.resolve(process.argv[7])
+ async function main(){
+   const browser=await chromium.launch({executablePath:process.env.CHROMIUM})
+   try{
+-    const root=process.argv[6]
++    const root=process.argv[6],width=Number(process.argv[8])
+     assert.ok(['crm','board'].includes(root))
+-    for(const bad of ['2025-02-29','0000-01-01'])
+-    for(const valid of ['2027-01-02','2027-01-01']){
+-      const files=await pair(root,bad,valid)
+-      for(const width of [390,760,1366]){
+-        await run(browser,original,width,files)
+-        await run(browser,candidate,width,files)
+-      }
+-      await run(browser,candidate,390,files,'correct')
+-    }
++    const files=await pair(root,'2025-02-29','2027-01-02')
++    for(const action of ['call','slot','drop','comment','participants','bad'])
++      await run(browser,original,width,files,action)
++    for(const action of ['bad-keep','bad-replace','drop'])
++      await run(browser,fix,width,files,action)
+   }finally{await browser.close()}
+ }
