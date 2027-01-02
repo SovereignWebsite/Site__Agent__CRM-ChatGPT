@@ -1,0 +1,19 @@
+--- a/model/crm.mjs
++++ b/model/crm.mjs
+@@ -2127,8 +2127,14 @@
+ // The task board: open tasks first, in stage order, overdue first within a stage.
+ export function taskBoard(v, now) {
+   const order = new Map(TASK_STAGES.map((s, i) => [s.id, i]));
+-  return (v.tasks || []).map((t) => ({ ...t, open: !TASK_DONE.has(t.stage), overdue: !!(t.next_step_due && !TASK_DONE.has(t.stage) && dueEnd(t.next_step_due) < now) }))
+-    .sort((a, b) => (b.open - a.open) || (order.get(a.stage) - order.get(b.stage)) || (b.overdue - a.overdue) || String(a.next_step_due || '9').localeCompare(String(b.next_step_due || '9')) || a.id.localeCompare(b.id));
++  // Rank real deadlines before unknown ones. Keep the sort key off the task.
++  return (v.tasks || []).map((t) => {
++    const open = !TASK_DONE.has(t.stage);
++    const end = dueEnd(t.next_step_due);
++    return { row: { ...t, open, overdue: open && end < now }, due: Number.isFinite(end) ? end : Number.MAX_SAFE_INTEGER };
++  }).sort((a, b) => (b.row.open - a.row.open) || (order.get(a.row.stage) - order.get(b.row.stage)) ||
++    (b.row.overdue - a.row.overdue) || (a.due - b.due) || a.row.id.localeCompare(b.row.id))
++    .map(({ row }) => row);
+ }
+ function answerTaskFiles(v, d, { option, note, by, at, source }) {
+   const opt = (d.options || []).find((o) => o.id === option);
