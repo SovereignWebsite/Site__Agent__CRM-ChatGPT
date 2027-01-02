@@ -1,0 +1,61 @@
+--- a/site/app.js
++++ b/site/app.js
+@@ -471,2 +471,4 @@
+   const d = decisionFor(V, id);
++  const due = KB.invalidDeadline(t.next_step_due) ? '<strong class="warn">Check due date</strong>' :
++    t.next_step_due ? esc(shortDay(t.next_step_due)) : '';
+   // Comments and Take this task need the task's own record; a board item (org-task...) shows neither, in either layout, so
+@@ -476,3 +478,3 @@
+   <h1>${esc(t.title || id)}</h1>
+-  <dl class="facts"><dt>Stage</dt><dd>${esc(taskStage(t.stage))}${t.waiting_on ? `: on ${esc(t.waiting_on)}` : ''}</dd><dt>Owner</dt><dd>${esc(t.owner || '–')} ${FU.takenLine(t)}</dd>${t.next_step ? `<dt>Next</dt><dd>${esc(t.next_step)}${t.next_step_due ? ` <span class="small muted">(due ${esc(shortDay(t.next_step_due))})</span>` : ''}</dd>` : ''}${ini ? `<dt>Initiative</dt><dd><a href="#/initiative/${esc(ini.id)}">${esc(ini.title)}</a></dd>` : ''}</dl>
++  <dl class="facts"><dt>Stage</dt><dd>${esc(taskStage(t.stage))}${t.waiting_on ? `: on ${esc(t.waiting_on)}` : ''}</dd><dt>Owner</dt><dd>${esc(t.owner || '–')} ${FU.takenLine(t)}</dd>${t.next_step ? `<dt>Next</dt><dd>${esc(t.next_step)}</dd>` : ''}${due ? `<dt>Due</dt><dd>${due}</dd>` : ''}${ini ? `<dt>Initiative</dt><dd><a href="#/initiative/${esc(ini.id)}">${esc(ini.title)}</a></dd>` : ''}</dl>
+   ${own ? FU.claimPanel(V, t, myPersonId(), { canEdit: canEdit() }) : ''}
+@@ -1540,3 +1542,3 @@
+   $('#t-edit')?.addEventListener('submit', (ev) => { ev.preventDefault(); const f = ev.target;
+-    prep(f, 'Change this task?', () => editTaskFiles(V, f.dataset.task, { title: $('#te-title').value, stage: $('#te-stage').value, scheduled_for: $('#te-booked').value, next_step_due: $('#te-due').value, initiative: $('#te-ini').value, tagged: ticked('te-tag'), links: $('#te-links').value }, w()), 'edit'); });
++    prep(f, 'Change this task?', () => editTaskFiles(V, f.dataset.task, { title: $('#te-title').value, stage: $('#te-stage').value, scheduled_for: $('#te-booked').value, next_step_due: $('#te-due').value || ($('#te-due-note') ? undefined : ''), initiative: $('#te-ini').value, tagged: ticked('te-tag'), links: $('#te-links').value }, w()), 'edit'); });
+   $('#i-edit')?.addEventListener('submit', (ev) => { ev.preventDefault(); const f = ev.target;
+--- a/site/crud.mjs
++++ b/site/crud.mjs
+@@ -5,2 +5,3 @@
+ // Restore. Every change keeps who and when in the record's history. By cl-8.crm.vault-share@dinis, 4 Dec 2026.
++import { deadline, invalidDeadline } from './tasks-board.mjs';
+ import { TASK_STAGES, INITIATIVE_STAGES, parseHttpsRef } from './crm.mjs';
+@@ -57,3 +58,4 @@
+     <label>Booked for <span class="muted">(optional)</span> <input id="te-booked" type="date" value="${esc(dayOnly(t.scheduled_for))}"></label>
+-    <label>Due <span class="muted">(optional)</span> <input id="te-due" type="date" value="${esc(dayOnly(t.next_step_due))}"></label>
++    <label>Due <span class="muted">(optional)</span> <input id="te-due" type="date" max="9999-12-31" value="${deadline(t.next_step_due) || ''}"${invalidDeadline(t.next_step_due) ? ' aria-describedby="te-due-note"' : ''}></label>
++    ${invalidDeadline(t.next_step_due) ? '<p id="te-due-note">Check due date. Leave this blank to keep the stored value or choose a replacement.</p>' : ''}
+     <label>Initiative <select id="te-ini"><option value="">None</option>${opts(inis, t.initiative || '')}</select></label>
+--- a/site/tasks-board.mjs
++++ b/site/tasks-board.mjs
+@@ -13,3 +13,3 @@
+ // alone rolls 29 February into March in a non-leap year.
+-function deadline(day) {
++export function deadline(day) {
+   if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day.startsWith('0000')) return null;
+@@ -18,2 +18,5 @@
+ }
++export function invalidDeadline(day) {
++  return day != null && day !== '' && !deadline(day);
++}
+ function dueFirst(a, b) {
+@@ -38,3 +41,3 @@
+   const overdue = day && today && day < today && !FOLDED.has(t.stage);
+-  const invalid = !day && t.next_step_due != null && t.next_step_due !== '';
++  const invalid = invalidDeadline(t.next_step_due);
+   const due = invalid ? '<strong class="kb-due warn">Check due date</strong>' :
+--- a/model/crm.mjs
++++ b/model/crm.mjs
+@@ -2609,2 +2609,11 @@
+   const rec = rest.length ? { ...f.record, history: [...f.record.history, line('task', f.record, { ...w, change: 'edit', fields: rest })] } : f.record;
++  // Apply just the validated title and deadline delta to the original portable record.
++  if (fields.every((k) => k === 'title' || k === 'next_step_due')) {
++    const out = { ...t, updated_at: rec.updated_at, history: rec.history };
++    for (const k of fields) {
++      if (rec[k] === undefined) delete out[k];
++      else out[k] = rec[k];
++    }
++    return [fileOf(f.path, out)];
++  }
+   return [fileOf(f.path, rec)];
