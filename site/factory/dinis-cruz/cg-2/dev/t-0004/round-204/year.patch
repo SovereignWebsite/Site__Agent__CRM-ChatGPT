@@ -1,0 +1,12 @@
+--- a/model/crm.mjs
++++ b/model/crm.mjs
+@@ -52,7 +52,8 @@
+ // The end of a yyyy-mm-dd due day (23:59:59Z), or NaN when the day does not exist. Date.parse rolls
+ // an impossible day over (2025-02-29 becomes 1 March), which made such a date count as overdue.
+ export function dueEnd(day) {
+-  if (typeof day !== 'string' || !DAYISO.test(day)) return NaN;
++  // Match the vault viewer's taskDue rule for a four-digit calendar year.
++  if (typeof day !== 'string' || !DAYISO.test(day) || day.startsWith('0000')) return NaN;
+   const t = Date.parse(day + 'T23:59:59Z');
+   return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === day ? t : NaN;
+ }
