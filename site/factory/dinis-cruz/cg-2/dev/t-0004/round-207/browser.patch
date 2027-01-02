@@ -1,0 +1,198 @@
+--- a/check.cjs
++++ b/check.cjs
+@@ -20,6 +20,7 @@
+   const other=root+'/tasks/t-0043.json'
+   for(const [file,date] of [[target,valid],[other,bad]])
+     snapshot.files[file]=encode({...JSON.parse(snapshot.files[file]),next_step_due:date})
++  snapshot.files[other]=encode({...JSON.parse(snapshot.files[other]),waiting_on:'Review',scheduled_for:'2027-01-04T16:25:00Z'})
+   input.origin.recordText=snapshot.files[target]
+   const review=await reviewCopy(input)
+   const saved=review.saveCopy(input,review.preview)
+@@ -39,11 +40,29 @@
+   return files
+ }
+ 
+-async function run(browser,site,width,files,action="rename"){
++async function run(browser,site,width,files,action,hidden){
+   const token='synthetic-practice'
+   const service=fakeVaultService({tokens:[token]})
+   const ctx=await browser.newContext({viewport:{width,height:844},serviceWorkers:'block'})
+   const errors=[]
++    // Start with an existing member tag in a separate synthetic web copy.
++    // A team entry makes the task editor offer team and agent checkboxes only.
++    const other=Object.keys(files).find(f=>f.endsWith('/t-0043.json'))
++    const target=other.replace('0043','0042')
++    const fixed=site===candidate
++    if(hidden){
++      const M=await load('crm')
++      files={...files}
++      const put=rows=>{for(const f of rows) files[f.path]=f.text}
++      const org='o-00000001',at='2026-12-16T09:00:00Z'
++      put(M.companyFiles(M.readVault(files),{id:org,name:'Sample team',at,owner:'Sample'}))
++      for(const [id,type] of [['p-00000001','member'],['p-00000002','team']])
++        put(M.personFile(M.readVault(files),{id,name:'Sample '+type,by:'Sample',type,org,at}))
++      const t={...JSON.parse(files[other]),tagged:['p-00000001']}
++      files[other]=JSON.stringify(t,null,2)+'\n'
++      assert.deepEqual(M.checkTask(M.readVault(files),t),[])
++    }
++    const source=JSON.parse(files[other])
+   try{
+     await ctx.route('**/*',async route=>{
+       const url=new URL(route.request().url())
+@@ -88,50 +107,76 @@
+     await go(p,base+'#/tasks')
+     await settle(p,'.kb')
+     const links=p.locator('.kb-title')
+-    const fixed=site===candidate
+-    const other=Object.keys(files).find(f=>f.endsWith('/t-0043.json'))
+-    const target=other.replace('0043','0042')
+-    const source=JSON.parse(files[other])
+-    const valid=JSON.parse(files[target]).next_step_due
++    const clear=action==='clear'
+     assert.deepEqual(await links.allTextContents(),['Offer two pilot dates','Check agenda'])
+-    assert.equal(await links.first().getAttribute('href'),'#/task/t-0042')
+-    assert.equal(await p.locator('.kb-due').first().innerText(),valid==='2027-01-02'?'Due 2 Jan':'Overdue · 1 Jan')
+-    const badLink=links.nth(1)
+-    assert.equal(await badLink.getAttribute('href'),'#/task/t-0043')
+-    assert.match(await p.locator('#kb-next-t-0043').innerText(),/Check due date/)
+-    await badLink.focus()
++    assert.equal(await links.nth(1).getAttribute('href'),'#/task/t-0043')
++    if(!clear) assert.match(await p.innerText('#kb-next-t-0043'),/Check due date/)
++    await links.nth(1).focus()
++    const enter=async selector=>{await p.focus(selector);await p.keyboard.press('Enter')}
+     await p.keyboard.press('Enter')
+     const facts=p.locator('main dl.facts')
+     await facts.waitFor()
+-    const shown=await facts.innerText()
+     assert.equal(await p.locator('main h1').innerText(),source.title)
+-    if(fixed) assert.match(shown,/Check due date/)
+-    else {
+-      assert.doesNotMatch(shown,/Check due date/)
+-      assert.match(shown,source.next_step_due==='2025-02-29'?/due 1 Mar 2025/:/due 1 Jan 1\)/)
+-    }
+-    await p.click('#t-edit-box summary')
+-    assert.equal(await p.inputValue('#te-due'),'')
+-    if(fixed){
+-      assert.equal(await p.getAttribute('#te-due','aria-describedby'),'te-due-note')
+-      assert.match(await p.innerText('#te-due-note'),/keep the stored value/)
+-    }
+-    if(action==='rename') await p.fill('#te-title','Revised agenda')
+-    else await p.fill('#te-due','2028-02-29')
+-    await p.click('#t-edit [type=submit]')
++    if(!clear) assert.match(await facts.innerText(),/Check due date/)
++    await enter('#t-edit-box summary')
++    assert.equal(await p.inputValue('#te-due'),clear?source.next_step_due:'')
++    assert.equal(await p.inputValue('#te-booked'),'2027-01-04')
++    if(hidden){
++      const boxes=p.locator('input[name="te-tag"]')
++      assert.deepEqual(await boxes.evaluateAll(bs=>bs.map(b=>b.value)),['p-00000002'])
++      if(fixed) assert.match(await p.innerText('#t-edit'),/tags outside this list/)
++    }
++    const submit=()=>enter('#t-edit [type=submit]')
++    await submit()
++    const unsafe=hidden&&!fixed
++    if(!unsafe){
++      await p.getByText('nothing changed',{exact:true}).waitFor()
++      assert.equal(await p.locator('#pending').count(),0)
++      if(!clear){
++        assert.equal(await p.getAttribute('#te-due','aria-describedby'),'te-due-note')
++        assert.ok((await p.innerText('#te-due-note')).includes(source.next_step_due))
++      }
++      if(action==='rename'||action==='mixed') await p.fill('#te-title','Revised agenda')
++      if(action==='mixed') await p.selectOption('#te-stage','working')
++      if(action==='correct'||clear) await p.fill('#te-due',clear?'':'2028-02-29')
++      if(action==='tag') await p.check('input[name="te-tag"]')
++      await submit()
++    }
+     await p.locator('#pending').waitFor()
+     assert.equal(await p.locator('#pending code').first().textContent(),other)
+     const draft=JSON.parse(await p.locator('#pending pre').textContent())
+-    const last=draft.history.at(-1)
+-    assert.deepEqual(last.fields,fixed?(action==='rename'?['title']:['next_step_due']):['title','next_step_due'])
+-    if(fixed){
+-      const change=action==='rename'?{title:'Revised agenda'}:{next_step_due:'2028-02-29'}
+-      assert.deepEqual(draft,{...source,...change,updated_at:now,history:[...source.history,last]})
+-      await p.click('#w-go')
++    const expected={...source,updated_at:now}
++    const fields=[]
++    if(unsafe){delete expected.tagged;fields.push('tagged')}
++    else if(action==='tag'){expected.tagged=[...source.tagged,'p-00000002'];fields.push('tagged')}
++    else if(action==='rename'||action==='mixed'){
++      expected.title='Revised agenda'
++      fields.push('title')
++      if(action==='mixed'){expected.stage='working';delete expected.waiting_on}
+     }else{
+-      for(const field of ['next_step_due','x_evidence','x_flags']) assert.ok(!Object.hasOwn(draft,field))
+-      await p.click('#w-cancel')
++      if(clear) delete expected.next_step_due
++      else expected.next_step_due='2028-02-29'
++      fields.push('next_step_due')
+     }
++    const added=draft.history.slice(source.history.length)
++    assert.equal(added.length,action==='mixed'?2:1)
++    for(const line of added){
++      assert.equal(line.at,now)
++      assert.equal(line.stage,expected.stage)
++      assert.equal(line.owner,source.owner)
++      assert.equal(line.by,'Sample')
++    }
++    assert.deepEqual(added.at(-1).fields,fields)
++    assert.equal(added.at(-1).change,'edit')
++    expected.history=[...source.history,...added]
++    assert.deepEqual(draft,expected)
++    if(hidden){
++      const M=await load("crm")
++      const tasksForMember=record=>M.taggedIn({tasks:[record]},"p-00000001").map(t=>t.id)
++      assert.deepEqual(tasksForMember(source),[source.id])
++      assert.deepEqual(tasksForMember(draft),unsafe?[]:[source.id])
++    }
++    await enter(unsafe?'#w-cancel':'#w-go')
+     await p.locator('#pending').waitFor({state:'detached'})
+     const back=await p.evaluate(async({vid,target,other})=>{
+       const V=await import('./vault.js'),ME=await import('./me.js')
+@@ -139,17 +184,10 @@
+       return [files[target],files[other]]
+     },{vid,target,other})
+     assert.equal(back[0],files[target])
+-    if(fixed){
+-      assert.deepEqual(JSON.parse(back[1]),draft)
+-      await go(p,base+'#/tasks')
+-      await settle(p,'.kb')
+-      const note=await p.locator('#kb-next-t-0043').innerText()
+-      assert.ok(note.includes(action==='rename'?'Check due date':'Due 29 Feb 2028'))
+-      assert.equal(await p.locator('.kb-title').nth(1).innerText(),draft.title)
+-    }
+-    else assert.equal(back[1],files[other])
++    if(unsafe) assert.equal(back[1],files[other])
++    else assert.deepEqual(JSON.parse(back[1]),draft)
+     assert.deepEqual(errors,[])
+-    console.log('PASS',other,width,source.next_step_due,valid,fixed?action+' verified in memory':'unsafe preview reproduced and cancelled')
++    console.log('PASS',other,width,hidden?'member':'plain',action,unsafe?'cancelled':fixed?'candidate':'PR')
+   }finally{await ctx.close()}
+ }
+ async function main(){
+@@ -157,15 +195,16 @@
+   try{
+     const root=process.argv[6]
+     assert.ok(['crm','board'].includes(root))
+-    for(const bad of ['2025-02-29','0000-01-01'])
+-    for(const valid of ['2027-01-02','2027-01-01']){
+-      const files=await pair(root,bad,valid)
+-      for(const width of [390,760,1366]){
+-        await run(browser,original,width,files)
+-        await run(browser,candidate,width,files)
+-      }
+-      await run(browser,candidate,390,files,'correct')
++    const files=await pair(root,'2025-02-29','2027-01-02')
++    const valid=await pair(root,'2027-01-03','2027-01-02')
++    for(const width of [390,1366]){
++      await run(browser,original,width,files,'unchanged',true)
++      await run(browser,candidate,width,files,'mixed',true)
++      await run(browser,candidate,width,files,'tag',true)
++      for(const action of ['mixed','correct','clear'])
++        await run(browser,original,width,action==='clear'?valid:files,action,false)
+     }
++    await run(browser,original,760,files,'rename',false)
+   }finally{await browser.close()}
+ }
+ main().catch(e=>{console.error(e);process.exitCode=1})
