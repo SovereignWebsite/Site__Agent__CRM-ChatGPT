@@ -1,0 +1,100 @@
+--- a/review-copy.mjs
++++ b/review-copy.mjs
+@@ -38,7 +38,12 @@
+     // Preserve the reviewed inventory independently of the host and the copy.
+     const reviewedPaths=Object.freeze([...before.list])
+     const reviewedManifest=before.files['manifest.json']
+-    return {state:'Pending verification',files,reviewedPaths,reviewedManifest,check:read=>describe(prepared,read)}
++    // Keep the original JSON strings out of the mutable output map.
++    const reviewedOthers=Object.freeze(Object.fromEntries(reviewedPaths
++      .filter(path=>path!==expected.path)
++      .map(path=>[path,before.files[path]])))
++    return {state:'Pending verification',files,reviewedPaths,reviewedManifest,
++      reviewedOthers,check:read=>describe(prepared,read)}
+   }
+   return {state:'Ready to compare',preview,saveCopy}
+ }
+--- a/verify-read.mjs
++++ b/verify-read.mjs
+@@ -1,3 +1,4 @@
++import {same} from './readback.mjs'
+ import {reader} from './reader.mjs'
+ import * as crm from './crm.mjs'
+ import {taskCoverage} from './title-preview.mjs'
+@@ -23,7 +24,7 @@
+ 
+ // Read-only check for a synthetic two-task copy. The caller supplies the
+ // observed identity and revision separately from the portable records.
+-export async function verifyRead(vfs,observed,check,reviewedPaths,reviewedManifest){
++export async function verifyRead(vfs,observed,check,reviewedPaths,reviewedManifest,reviewedOthers){
+   const {listAll,readSome}=reader({
+     async list(prefix){
+       const entries=await vfs.list(prefix)
+@@ -57,8 +58,26 @@
+   const expected=new Set(reviewedPaths)
+   if(expected.size!==list.length || list.some(p=>!expected.has(p)))
+     return {state:'listing-changed'}
++  // Both snapshots passed taskCoverage before comparison. Ignore formatting
++  // and object key order, but include unknown fields, history and evidence.
++  if(!reviewedOthers || Object.hasOwn(reviewedOthers,path)) return {state:'unverified'}
++  let changedPath
++  for(const other of list){
++    if(other===path) continue
++    if(!Object.hasOwn(reviewedOthers,other) || typeof reviewedOthers[other]!=='string')
++      return {state:'unverified'}
++    try {
++      if(!same(JSON.parse(reviewedOthers[other]),JSON.parse(files[other])))
++        changedPath=other
++    }catch{return {state:'unverified'}}
++  }
+   const report=check({path,datasetId,recordRevision,recordText:files[path]})
+   if(report.state==='Unverified') return {state:'unverified'}
++  if(changedPath){
++    // Preserve a concurrent warning about the target, never a positive receipt.
++    const warning=report.state==='Recorded in this copy' ? {} : {report}
++    return {state:'neighbour-changed',path:changedPath,...warning}
++  }
+   const layout=compareLayout(reviewedManifest,files['manifest.json'])
+   return {state:'checked',total:list.length,report,layout}
+ }
+--- a/index.html
++++ b/index.html
+@@ -33,6 +33,9 @@
+ <option value="noManifest">Manifest missing on first read</option>
+ <option value="changedLayout">Task layout changes on first read</option>
+ <option value="layoutStale">Manifest missing, then evidence changes</option>
++<option value="neighbour">Other task differs on first read</option>
++<option value="persistent">Other task differs on every read</option>
++<option value="bothRevised">Other task differs, then reviewed evidence changes</option>
+ <option value="omitted">First listing omits the neighbour</option>
+ <option value="one">Neighbour read fails once after save</option>
+ <option value="both">Both task reads fail once after save</option>
+@@ -177,21 +180,26 @@
+       return names.map(path=>({path}))
+     },
+     async readText(name){
++      if(name.endsWith('/t-0043.json') &&
++         (mode==='persistent' || (first && ['neighbour','bothRevised'].includes(mode))))
++        return files[name].replace('r2','r3')
+       if(first && mode==='changedLayout' && name==='manifest.json')
+         return encode(path.startsWith('board/')?{}:{layout:BOARD_LAYOUT})
+       if(first && name.includes('/tasks/') &&
+          (mode==='both' || (mode==='one' && name!==path) || (mode==='revised' && name===path)))
+         throw new Error('Simulated read failure')
+-      return name===path && (mode==='later' || mode==='revised' || (!first && mode==='layoutStale'))
++      return name===path && (mode==='later' || mode==='revised' || (!first && ['layoutStale','bothRevised'].includes(mode)))
+         ? files[name].replace('r2','r3') : files[name]
+     }
+   }
+-  const result=await verifyRead(vfs,{datasetId,path,recordRevision:'v2'},check,saved.reviewedPaths,saved.reviewedManifest)
++  const result=await verifyRead(vfs,{datasetId,path,recordRevision:'v2'},check,saved.reviewedPaths,saved.reviewedManifest,saved.reviewedOthers)
+   if(run!==generation) return
+   button.disabled=false
+   if(result.state!=='checked'){
+     button.textContent='Retry read only'
+     const detail=result.state==='empty'?'The listing returned 0 tasks.':
++      result.state==='neighbour-changed'?'Other task differs from the review · '+result.path+'.'+
++        (result.report?' The reviewed task also needs checking.':' Check the source.'):
+       result.state==='listing-changed'?'Task total unavailable. The task list differs from the review.':
+       result.state==='incomplete'?'Task total unavailable. A record could not be read.':
+       'The source could not be verified.'
